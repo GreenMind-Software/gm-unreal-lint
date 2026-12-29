@@ -176,7 +176,7 @@ export function checkUeMacrosInHeader(
   return diagnostics;
 }
 
-const AUTH_DEF_RE = /\b([A-Za-z_]\w*)::(Authoritative_[A-Za-z0-9_]+)\s*\(/;
+const AUTH_DEF_RE = /^(?:[A-Za-z_][\w:<>,\s*&]+?)\s+([A-Za-z_]\w*)::(Authoritative_[A-Za-z0-9_]+)\s*\(/;
 
 export function checkAuthoritativeInSource(
   file: string,
@@ -189,6 +189,7 @@ export function checkAuthoritativeInSource(
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
+    if (line.trimEnd().endsWith(';')) continue;
     const match = line.match(AUTH_DEF_RE);
     if (!match?.[1] || !match[2]) continue;
 
