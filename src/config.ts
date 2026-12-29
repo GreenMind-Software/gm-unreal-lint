@@ -1,0 +1,144 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+export interface SliceRule {
+  /** Role name for diagnostics (e.g. "types", "domain", "ui", "editor", "tests"). */
+  role: string;
+  /** Path patterns relative to module root matching this slice (e.g. "*Types", "Types", "*Ui", "Ui"). */
+  folderPatterns: string[];
+  /** Roles this slice is allowed to include from. */
+  allowedDeps: string[];
+}
+
+export interface ModuleConfig {
+  /** Unreal module name (e.g. "GmPlatform", "GmCommon", "GmGs", "GmDoi"). */
+  name: string;
+  /** Path to the module directory relative to repo root (e.g. "Source/GmPlatform" or "GmGs"). */
+  path: string;
+  /** Module kind: runtime, editor, developer, tests. */
+  kind: 'runtime' | 'editor' | 'developer' | 'tests';
+  /** Required prefix for public headers and types (e.g. "GmPlatform", "Gm", "GmGs", "GmDoi"). */
+  symbolPrefix?: string;
+  /** Required API export macro (e.g. "GMPLATFORM_API"). Auto-derived as UPPER(name)_API if omitted. */
+  apiMacro?: string;
+  /** Whether to enforce Public/<Module>/ + Private/ layout. Defaults to true for runtime/editor. */
+  requirePublicPrivate?: boolean;
+  /** Header filenames exempt from the module symbol prefix (e.g. "GmGs.h"). */
+  prefixExemptHeaders?: string[];
+  /** Allowed top-level domain folders inside Public/<Module>/ and Private/. Empty means any valid PascalCase domain. */
+  allowedDomains?: string[];
+}
+
+export interface GmLintConfig {
+  /** Studio / project display name. */
+  name: string;
+  /** Required root prefix for Unreal UPROPERTY/UFUNCTION Category metadata (e.g. "GreenMind|Platform"). */
+  categoryRoot: string;
+  /** Exact category names exempt from categoryRoot (e.g. UE StateTree required categories). */
+  categoryExemptions: string[];
+  /** Required line-1 copyright header for C++/.cs files. Set to "" to disable. */
+  copyrightHeader: string;
+  /** Maximum consecutive comment lines allowed for tooltips/contract docs. */
+  maxCommentLines: number;
+  /** Issue-tracker prefixes banned in comments and docs (e.g. ["GREEN", "VW", "DOI"]). */
+  ticketPrefixes: string[];
+  /** Require editor tooltip comments above UCLASS/USTRUCT/UENUM/UPROPERTY/UFUNCTION. */
+  requireEditorTooltips: boolean;
+  /** Enforce PascalCase acronyms in C++ file and directory names (Ai, Ui, Eos, Eqs). */
+  pascalCaseAcronyms: boolean;
+  /** Known acronyms to normalize when pascalCaseAcronyms is true. */
+  acronyms: string[];
+  /** Banned grab-bag directory names inside modules (e.g. Utils, Helpers, Misc, Shared). */
+  bannedDirectories: string[];
+  /** Whitelisted root files (exact names or glob-like prefixes). Empty disables root file check. */
+  allowedRootFiles: string[];
+  /** Whitelisted root directories. Empty disables root dir check. */
+  allowedRootDirs: string[];
+  /** Unreal modules in this repo. */
+  modules: ModuleConfig[];
+  /** Domain slice import rules (types -> domain -> ui separation). */
+  sliceRules: SliceRule[];
+  /** Python root directories relative to repo root (e.g. ["tools"]). */
+  pythonRoots: string[];
+  /** Whether to enforce doc-paths verification on markdown files. */
+  checkDocPaths: boolean;
+  /** Directories or path prefixes to ignore completely. */
+  ignore: string[];
+  /** Rule severity overrides: "error" | "off". */
+  rules: Record<string, 'error' | 'off'>;
+}
+
+export const DEFAULT_SLICE_RULES: SliceRule[] = [
+  {
+    role: 'types',
+    folderPatterns: ['Types', '*Types', 'Core', 'Config'],
+    allowedDeps: ['types'],
+  },
+  {
+    role: 'domain',
+    folderPatterns: ['*'],
+    allowedDeps: ['types', 'domain'],
+  },
+  {
+    role: 'ui',
+    folderPatterns: ['Ui', '*Ui', 'Menu', 'Hud', 'Widgets'],
+    allowedDeps: ['types', 'domain', 'ui'],
+  },
+];
+
+export const DEFAULT_CONFIG: GmLintConfig = {
+  name: 'unreal-project',
+  categoryRoot: '',
+  categoryExemptions: ['Context', 'Input', 'Parameter', 'Output'],
+  copyrightHeader: '',
+  maxCommentLines: 10,
+  ticketPrefixes: ['GREEN', 'VW', 'DOI', 'GM', 'JIRA'],
+  requireEditorTooltips: true,
+  pascalCaseAcronyms: true,
+  acronyms: ['AI', 'UI', 'EOS', 'EQS', 'HUD', 'PCG', 'SFX', 'VFX', 'API', 'HTTP', 'JSON', 'URL', 'ID'],
+  bannedDirectories: ['Utils', 'Helpers', 'Misc', 'Shared', 'CommonUtils'],
+  allowedRootFiles: [],
+  allowedRootDirs: [],
+  modules: [],
+  sliceRules: DEFAULT_SLICE_RULES,
+  pythonRoots: [],
+  checkDocPaths: true,
+  ignore: [
+    '.git',
+    'Binaries',
+    'DerivedDataCache',
+    'Intermediate',
+    'Saved',
+    'node_modules',
+    '.venv',
+    '__pycache__',
+    'HostProject/Binaries',
+    'HostProject/Intermediate',
+    'HostProject/Saved',
+    'Content/Localization',
+  ],
+  rules: {},
+};
+
+export function loadConfig(repoRoot: string, configPath?: string): GmLintConfig {
+  const target = configPath ? resolve(configPath) : join(repoRoot, 'gm-lint.json');
+  if (!existsSync(target)) {
+    return { ...DEFAULT_CONFIG };
+  }
+  const raw = JSON.parse(readFileSync(target, 'utf8')) as Partial<GmLintConfig>;
+  return {
+    ...DEFAULT_CONFIG,
+    ...raw,
+    categoryExemptions: raw.categoryExemptions ?? DEFAULT_CONFIG.categoryExemptions,
+    ticketPrefixes: raw.ticketPrefixes ?? DEFAULT_CONFIG.ticketPrefixes,
+    acronyms: raw.acronyms ?? DEFAULT_CONFIG.acronyms,
+    bannedDirectories: raw.bannedDirectories ?? DEFAULT_CONFIG.bannedDirectories,
+    sliceRules: raw.sliceRules ?? DEFAULT_CONFIG.sliceRules,
+    ignore: [...new Set([...DEFAULT_CONFIG.ignore, ...(raw.ignore ?? [])])],
+    rules: { ...DEFAULT_CONFIG.rules, ...(raw.rules ?? {}) },
+  };
+}
+
+export function isRuleEnabled(config: GmLintConfig, ruleId: string): boolean {
+  return config.rules[ruleId] !== 'off';
+}

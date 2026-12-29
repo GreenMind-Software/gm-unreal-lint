@@ -1,0 +1,39 @@
+BasedOnStyle: Microsoft
+Language: Cpp
+Standard: c++20
+ColumnLimit: 120
+UseTab: Always
+IndentWidth: 4
+TabWidth: 4
+AccessModifierOffset: -4
+BreakBeforeBraces: Allman
+PointerAlignment: Left
+ReferenceAlignment: Left
+SortIncludes: Never
+IndentCaseLabels: true
+NamespaceIndentation: None
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+FixNamespaceComments: false
+StatementMacros:
+  - UCLASS
+  - USTRUCT
+  - UENUM
+  - UINTERFACE
+  - UPROPERTY
+  - UFUNCTION
+  - UDELEGATE
+  - GENERATED_BODY
+  - GENERATED_UCLASS_BODY
+  - GENERATED_USTRUCT_BODY
+  - DECLARE_LOG_CATEGORY_EXTERN
+  - DEFINE_LOG_CATEGORY
+  - DECLARE_DYNAMIC_MULTICAST_DELEGATE
+  - DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam
+  - DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams
+  - DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams
+  - DECLARE_MULTICAST_DELEGATE
+  - DECLARE_DELEGATE

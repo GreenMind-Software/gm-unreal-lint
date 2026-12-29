@@ -1,0 +1,40 @@
+{
+  "name": "@greenmind/gm-unreal-lint",
+  "version": "0.1.0",
+  "description": "Fast, zero-SDK Tier-0 linter, formatter config, and architecture guard for Unreal Engine C++ and Python/Blender repositories.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "gm-unreal-lint": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "bun run src/cli.ts",
+    "test": "bun test",
+    "check-types": "tsc --noEmit"
+  },
+  "keywords": [
+    "unreal-engine",
+    "cpp",
+    "python",
+    "blender",
+    "linter",
+    "architecture",
+    "clang-format",
+    "ruff"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GreenMind-Software/gm-unreal-lint.git"
+  },
+  "dependencies": {
+    "web-tree-sitter": "^0.24.7",
+    "tree-sitter-wasms": "^0.1.13"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.8.0"
+  }
+}

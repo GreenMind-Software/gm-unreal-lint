@@ -1,0 +1,39 @@
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = [
+  "E",
+  "F",
+  "W",
+  "I",
+  "B",
+  "UP",
+  "N",
+  "SIM",
+  "RUF",
+  "ANN",
+  "ERA",
+  "TD",
+  "FIX",
+  "PTH",
+  "S",
+  "C4",
+  "RET",
+  "PIE",
+  "PERF",
+]
+ignore = [
+  "S101",
+  "S603",
+  "S607",
+]
+
+[lint.per-file-ignores]
+"**/test_*.py" = ["S101", "ANN"]
+"**/tests/**/*.py" = ["S101", "ANN"]
+
+[format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

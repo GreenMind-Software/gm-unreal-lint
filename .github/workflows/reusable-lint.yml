@@ -1,0 +1,43 @@
+name: Reusable Tier-0 Unreal Lint
+
+on:
+  workflow_call:
+    inputs:
+      check-clang-format:
+        type: boolean
+        default: true
+      check-python:
+        type: boolean
+        default: false
+      python-root:
+        type: string
+        default: '.'
+
+permissions:
+  contents: read
+
+jobs:
+  tier0-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout gm-unreal-lint
+        uses: actions/checkout@v4
+        with:
+          repository: GreenMind-Software/gm-unreal-lint
+          path: .gm-unreal-lint
+
+      - name: Run Tier-0 Lint Suite
+        uses: ./.gm-unreal-lint
+        with:
+          path: '.'
+          check-clang-format: ${{ inputs.check-clang-format }}
+          check-python: ${{ inputs.check-python }}
+          python-root: ${{ inputs.python-root }}

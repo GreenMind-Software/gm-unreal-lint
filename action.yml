@@ -1,0 +1,73 @@
+name: 'gm-unreal-lint'
+description: 'Tier-0 linter, formatter check, Python type check, and architecture guard for Unreal Engine C++ and Python/Blender repos.'
+inputs:
+  path:
+    description: 'Path to repository root to lint'
+    required: false
+    default: '.'
+  config:
+    description: 'Optional path to gm-lint.json'
+    required: false
+    default: ''
+  check-clang-format:
+    description: 'Run clang-format --dry-run --Werror on C++ files'
+    required: false
+    default: 'true'
+  check-python:
+    description: 'Run ruff check, ruff format --check, basedpyright, and tach on Python files'
+    required: false
+    default: 'false'
+  python-root:
+    description: 'Directory containing pyproject.toml / Python sources'
+    required: false
+    default: '.'
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: '1.2.14'
+
+    - name: Install gm-unreal-lint dependencies
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: bun install --frozen-lockfile
+
+    - name: Run gm-unreal-lint
+      shell: bash
+      run: |
+        ARGS=(check "${{ inputs.path }}" --format github)
+        if [ -n "${{ inputs.config }}" ]; then
+          ARGS+=(--config "${{ inputs.config }}")
+        fi
+        bun run "${{ github.action_path }}/src/cli.ts" "${ARGS[@]}"
+
+    - name: Check clang-format
+      if: inputs.check-clang-format == 'true'
+      shell: bash
+      run: |
+        if ! command -v clang-format >/dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang-format
+        fi
+        FILES=$(find "${{ inputs.path }}" -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' \) \
+          -not -path '*/Intermediate/*' -not -path '*/Binaries/*' -not -path '*/Saved/*' -not -path '*/.git/*')
+        if [ -n "$FILES" ]; then
+          echo "$FILES" | xargs clang-format --dry-run --Werror
+        fi
+
+    - name: Check Python (Ruff + BasedPyright + Tach)
+      if: inputs.check-python == 'true'
+      shell: bash
+      working-directory: ${{ inputs.python-root }}
+      run: |
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        export PATH="$HOME/.local/bin:$PATH"
+        uv tool run ruff check .
+        uv tool run ruff format --check .
+        if [ -f "pyrightconfig.json" ] || [ -f "pyproject.toml" ]; then
+          uv run basedpyright
+        fi
+        if [ -f "tach.toml" ]; then
+          uv tool run tach check
+        fi
