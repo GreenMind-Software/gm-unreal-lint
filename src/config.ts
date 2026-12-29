@@ -71,7 +71,7 @@ export interface GmLintConfig {
 export const DEFAULT_SLICE_RULES: SliceRule[] = [
   {
     role: 'types',
-    folderPatterns: ['Types', '*Types', 'Core', 'Config'],
+    folderPatterns: ['Types', '*Types', 'ConfigTypes'],
     allowedDeps: ['types'],
   },
   {
@@ -81,7 +81,7 @@ export const DEFAULT_SLICE_RULES: SliceRule[] = [
   },
   {
     role: 'ui',
-    folderPatterns: ['Ui', '*Ui', 'Menu', 'Hud', 'Widgets'],
+    folderPatterns: ['*Ui', 'CommonUi'],
     allowedDeps: ['types', 'domain', 'ui'],
   },
 ];
