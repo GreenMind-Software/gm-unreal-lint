@@ -12,6 +12,9 @@ on:
       python-root:
         type: string
         default: '.'
+      run-gitleaks:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -24,6 +27,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run Gitleaks (OSS CLI)
+        if: inputs.run-gitleaks
         shell: bash
         run: |
           GITLEAKS_VER="8.24.2"

@@ -47,8 +47,8 @@ runs:
       if: inputs.check-clang-format == 'true'
       shell: bash
       run: |
-        if ! command -v clang-format >/dev/null 2>&1; then
-          sudo apt-get update -qq && sudo apt-get install -y -qq clang-format
+        if ! command -v clang-format-18 >/dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang-format-18
         fi
         FILES=$(bun -e '
           import { loadConfig } from "${{ github.action_path }}/src/config.ts";
@@ -60,7 +60,7 @@ runs:
           for (const f of [...ws.cppHeaders, ...ws.cppSources]) console.log(f);
         ')
         if [ -n "$FILES" ]; then
-          echo "$FILES" | xargs clang-format --dry-run --Werror
+          echo "$FILES" | xargs clang-format-18 --dry-run --Werror
         fi
 
     - name: Check Python (Ruff + BasedPyright + Tach)
