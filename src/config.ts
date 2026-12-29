@@ -105,6 +105,7 @@ export const DEFAULT_CONFIG: GmLintConfig = {
   checkDocPaths: true,
   ignore: [
     '.git',
+    '.gm-unreal-lint',
     'Binaries',
     'DerivedDataCache',
     'Intermediate',

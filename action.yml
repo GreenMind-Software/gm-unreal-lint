@@ -50,8 +50,15 @@ runs:
         if ! command -v clang-format >/dev/null 2>&1; then
           sudo apt-get update -qq && sudo apt-get install -y -qq clang-format
         fi
-        FILES=$(find "${{ inputs.path }}" -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' \) \
-          -not -path '*/Intermediate/*' -not -path '*/Binaries/*' -not -path '*/Saved/*' -not -path '*/.git/*')
+        FILES=$(bun -e '
+          import { loadConfig } from "${{ github.action_path }}/src/config.ts";
+          import { scanWorkspace } from "${{ github.action_path }}/src/scanner.ts";
+          import { resolve } from "node:path";
+          const root = resolve("${{ inputs.path }}");
+          const cfg = loadConfig(root, "${{ inputs.config }}" || undefined);
+          const ws = scanWorkspace(root, [...cfg.ignore, ".gm-unreal-lint"]);
+          for (const f of [...ws.cppHeaders, ...ws.cppSources]) console.log(f);
+        ')
         if [ -n "$FILES" ]; then
           echo "$FILES" | xargs clang-format --dry-run --Werror
         fi
@@ -66,7 +73,7 @@ runs:
         uv tool run ruff check .
         uv tool run ruff format --check .
         if [ -f "pyrightconfig.json" ] || [ -f "pyproject.toml" ]; then
-          uv run basedpyright
+          uv tool run basedpyright
         fi
         if [ -f "tach.toml" ]; then
           uv tool run tach check

@@ -38,7 +38,7 @@ export function scanWorkspace(repoRoot: string, ignoreList: string[]): ScannedWo
   };
 
   for (const entry of readdirSync(repoRoot, { withFileTypes: true })) {
-    if (entry.name === '.git') continue;
+    if (entry.name === '.git' || entry.name === '.gm-unreal-lint') continue;
     result.rootEntries.push({ name: entry.name, isDir: entry.isDirectory() });
   }
 
