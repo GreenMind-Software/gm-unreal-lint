@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CONFIG, loadConfig } from './config.ts';
 import { formatDiagnostics, type OutputFormat } from './diagnostics.ts';
+import { fixWorkspace } from './fixer.ts';
 import { lintWorkspace } from './runner.ts';
 
 const ALL_RULES: { id: string; description: string }[] = [
@@ -91,6 +92,14 @@ async function main(): Promise<void> {
       writeFileSync(gmLintPath, `${JSON.stringify(DEFAULT_CONFIG, null, 2)}\n`, 'utf8');
       console.log('Created gm-lint.json');
     }
+    return;
+  }
+
+  if (cmd === 'fix') {
+    const repoRoot = resolve(args[1] ?? '.');
+    const config = loadConfig(repoRoot);
+    const { filesModified } = await fixWorkspace(repoRoot, config);
+    console.log(`gm-unreal-lint fix: updated ${filesModified} file(s)`);
     return;
   }
 

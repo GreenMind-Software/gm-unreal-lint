@@ -45,14 +45,17 @@ export function checkUeIncludes(
       }
     }
 
-    if (isRuleEnabled(config, 'ue/no-using-namespace') && USING_NS_RE.test(line)) {
-      diagnostics.push({
-        file,
-        line: i + 1,
-        column: 1,
-        rule: 'ue/no-using-namespace',
-        message: 'File-scope "using namespace" is disallowed.',
-      });
+    if (isRuleEnabled(config, 'ue/no-using-namespace')) {
+      const isFileScope = /^using\s+namespace\s+/.test(line);
+      if ((isHeader && USING_NS_RE.test(line)) || (!isHeader && isFileScope)) {
+        diagnostics.push({
+          file,
+          line: i + 1,
+          column: 1,
+          rule: 'ue/no-using-namespace',
+          message: 'File-scope "using namespace" is disallowed (breaks UE unity builds).',
+        });
+      }
     }
 
     if (isHeader && isRuleEnabled(config, 'ue/no-anon-namespace-header') && ANON_NS_RE.test(line)) {

@@ -67,7 +67,11 @@ function isNextNonEmptyLineUeMacro(lines: string[], afterLine1Based: number): bo
   for (let i = afterLine1Based; i < lines.length; i++) {
     const trimmed = (lines[i] ?? '').trim();
     if (trimmed === '') return false;
-    return UE_MACRO_LINE_RE.test(trimmed);
+    if (UE_MACRO_LINE_RE.test(trimmed)) return true;
+    if (/^[A-Z][A-Za-z0-9_]*\s*(?:=\s*[^,]+)?\s*(?:UMETA\s*\([^)]*\))?\s*,?$/.test(trimmed)) {
+      return true;
+    }
+    return false;
   }
   return false;
 }
