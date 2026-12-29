@@ -12,28 +12,40 @@ function collectCommentRangesToStrip(
   flaggedLines: Set<number>,
 ): { start: number; end: number }[] {
   const ranges: { start: number; end: number }[] = [];
+  const comments: SyntaxNode[] = [];
   const stack: SyntaxNode[] = [treeRoot];
 
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (node.type === 'comment') {
-      const startLine = node.startPosition.row + 1;
-      const endLine = node.endPosition.row + 1;
-      let hit = false;
+      comments.push(node);
+      continue;
+    }
+    for (let i = node.childCount - 1; i >= 0; i--) {
+      const child = node.child(i);
+      if (child) stack.push(child);
+    }
+  }
+
+  comments.sort((a, b) => a.startIndex - b.startIndex);
+  let activeBlockEndLine = -1;
+  for (const node of comments) {
+    const startLine = node.startPosition.row + 1;
+    const endLine = node.endPosition.row + 1;
+    let hit = startLine === activeBlockEndLine + 1 && !node.text.startsWith('/*');
+    if (!hit) {
       for (let l = startLine; l <= endLine; l++) {
         if (flaggedLines.has(l)) {
           hit = true;
           break;
         }
       }
-      if (hit) {
-        ranges.push({ start: node.startIndex, end: node.endIndex });
-      }
-      continue;
     }
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child) stack.push(child);
+    if (hit) {
+      ranges.push({ start: node.startIndex, end: node.endIndex });
+      activeBlockEndLine = node.text.endsWith('*/') ? -1 : endLine;
+    } else {
+      activeBlockEndLine = -1;
     }
   }
 

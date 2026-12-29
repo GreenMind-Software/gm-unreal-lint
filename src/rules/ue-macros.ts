@@ -214,7 +214,7 @@ export function checkAuthoritativeInSource(
       if (enteredBody && braceDepth <= 0) break;
     }
 
-    if (enteredBody && !/\b(?:HasAuthority|EnsureAuthority|GetNetMode)\s*\(/.test(bodyText)) {
+    if (enteredBody && !/\b(?:[A-Za-z_]*HasAuthority|[A-Za-z_]*EnsureAuthority|GetNetMode)\s*\(/.test(bodyText)) {
       diagnostics.push({
         file,
         line: i + 1,
