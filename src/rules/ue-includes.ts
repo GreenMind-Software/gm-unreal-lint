@@ -33,6 +33,7 @@ export function checkUeIncludes(
   let lastIncludeLine = -1;
   const includes: { path: string; line: number }[] = [];
 
+  let braceDepth = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
     const incMatch = line.match(INCLUDE_RE);
@@ -45,9 +46,8 @@ export function checkUeIncludes(
       }
     }
 
-    if (isRuleEnabled(config, 'ue/no-using-namespace')) {
-      const isFileScope = /^using\s+namespace\s+/.test(line);
-      if ((isHeader && USING_NS_RE.test(line)) || (!isHeader && isFileScope)) {
+    if (isRuleEnabled(config, 'ue/no-using-namespace') && USING_NS_RE.test(line)) {
+      if (isHeader || braceDepth === 0) {
         diagnostics.push({
           file,
           line: i + 1,
@@ -66,6 +66,11 @@ export function checkUeIncludes(
         rule: 'ue/no-anon-namespace-header',
         message: 'Anonymous namespaces are disallowed in header files.',
       });
+    }
+
+    for (const ch of line) {
+      if (ch === '{') braceDepth++;
+      else if (ch === '}' && braceDepth > 0) braceDepth--;
     }
   }
 
