@@ -74,7 +74,7 @@ describe('Python architecture & boundary rules', () => {
       );
     });
 
-    it('flags utils, helpers, misc, common, and shared directories inside Python roots', async () => {
+    it('flags utils, helpers, misc, common, shared, and lib directories inside Python roots', async () => {
       await withTempRepo(
         {
           'tools/gmtools/utils/a.py': 'X = 1\n',
@@ -83,7 +83,8 @@ describe('Python architecture & boundary rules', () => {
           'tools/misc/d.py': 'W = 4\n',
           'tools/common/e.py': 'V = 5\n',
           'tools/shared/f.py': 'U = 6\n',
-          'outside/utils/ignored.py': 'OK = 7\n',
+          'tools/lib/g.py': 'T = 7\n',
+          'outside/utils/ignored.py': 'OK = 8\n',
         },
         async (dir) => {
           const diags = await lintWorkspace(dir, PY_CONFIG);
@@ -93,6 +94,7 @@ describe('Python architecture & boundary rules', () => {
             'tools/common',
             'tools/gmtools/core/helpers',
             'tools/gmtools/utils',
+            'tools/lib',
             'tools/misc',
             'tools/shared',
           ]);
@@ -286,7 +288,10 @@ describe('Python architecture & boundary rules', () => {
           'tools/gmtools/blender/scene.py': 'X = 1\n',
           'tools/gmtools/unreal/export.py': 'X = 1\n',
           'tools/gmtools/imaging/textures.py': 'X = 1\n',
+          'tools/gmtools/audio/mixer.py': 'X = 1\n',
+          'tools/gmtools/layers/stack.py': 'X = 1\n',
           'tools/gmtools/recipes/preset.py': 'X = 1\n',
+          'tools/gmtools/pipelines/run.py': 'X = 1\n',
           'tools/gmtools/tests/test_engine.py': 'X = 1\n',
         },
         async (dir) => {
@@ -296,35 +301,464 @@ describe('Python architecture & boundary rules', () => {
       );
     });
 
-    it('flags non-whitelisted top-level subdirectories and respects custom allowedPackageDirs', async () => {
+    it('flags non-whitelisted top-level subdirectories and respects per-package allowedPackageDirs', async () => {
       await withTempRepo(
         {
           'gm-lint.json': JSON.stringify({
             python: {
               roots: ['tools'],
               packages: [
-                'tools/gmtools',
                 {
-                  name: 'gmlayers',
-                  path: 'tools/gmlayers',
-                  allowedPackageDirs: ['types', 'core', 'custom_slice'],
+                  name: 'gmtools',
+                  path: 'tools/gmtools',
+                  allowedPackageDirs: [
+                    'types',
+                    'core',
+                    'blender',
+                    'unreal',
+                    'imaging',
+                    'audio',
+                    'layers',
+                    'tests',
+                  ],
+                },
+                {
+                  name: 'gs_tools',
+                  path: 'tools/gs_tools',
+                  allowedPackageDirs: ['types', 'recipes', 'pipelines', 'tests'],
                 },
               ],
             },
           }),
+          'tools/gmtools/audio/sound.py': 'X = 1\n',
+          'tools/gmtools/layers/layer.py': 'X = 1\n',
           'tools/gmtools/legacy/old.py': 'X = 1\n',
           'tools/gmtools/scripts/run.py': 'X = 1\n',
-          'tools/gmlayers/custom_slice/ok.py': 'X = 1\n',
-          'tools/gmlayers/recipes/not_allowed_here.py': 'X = 1\n',
+          'tools/gs_tools/recipes/prop.py': 'X = 1\n',
+          'tools/gs_tools/pipelines/build.py': 'X = 1\n',
+          'tools/gs_tools/core/not_allowed_in_game_domain.py': 'X = 1\n',
         },
         async (dir) => {
           const config = loadConfig(dir);
           const diags = await lintWorkspace(dir, config);
           const structDiags = diags.filter((d) => d.rule === 'python/slice-structure');
           expect(structDiags.map((d) => d.file).sort()).toEqual([
-            'tools/gmlayers/recipes',
             'tools/gmtools/legacy',
             'tools/gmtools/scripts',
+            'tools/gs_tools/core',
+          ]);
+        },
+      );
+    });
+  });
+
+  describe('python/root-structure', () => {
+    const ROOT_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        toolsRoot: 'tools',
+        roots: ['tools'],
+        allowedRootEntries: ['pyproject.toml', 'uv.lock', 'typings', 'data', 'scripts', 'README.md'],
+        packages: ['tools/gmtools'],
+      },
+    };
+
+    it('passes whitelisted tools/ entries and declared package directories', async () => {
+      await withTempRepo(
+        {
+          'tools/pyproject.toml': '[project]\nname = "demo"\n',
+          'tools/uv.lock': 'version = 1\n',
+          'tools/README.md': '# Tools\n',
+          'tools/typings/unreal.pyi': 'class Object:\n    pass\n',
+          'tools/data/lut.json': '{}\n',
+          'tools/scripts/setup.sh': '#!/usr/bin/env bash\n',
+          'tools/gmtools/core/engine.py': 'X = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, ROOT_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/root-structure')).toEqual([]);
+        },
+      );
+    });
+
+    it('flags loose tools/*.py scripts and non-whitelisted top-level entries', async () => {
+      await withTempRepo(
+        {
+          'tools/pyproject.toml': '[project]\nname = "demo"\n',
+          'tools/quick_hack.py': 'X = 1\n',
+          'tools/scratch/temp.txt': 'hi\n',
+          'tools/notes.txt': 'notes\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, ROOT_CONFIG);
+          const rootDiags = diags.filter((d) => d.rule === 'python/root-structure');
+          expect(rootDiags.map((d) => d.file).sort()).toEqual([
+            'tools/notes.txt',
+            'tools/quick_hack.py',
+            'tools/scratch',
+          ]);
+        },
+      );
+    });
+  });
+
+  describe('python/filename-casing', () => {
+    it('passes snake_case files and directories and excludes typings/', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/__init__.py': '',
+          'tools/gmtools/__main__.py': 'X = 1\n',
+          'tools/gmtools/mesh_ops/build_lod.py': 'X = 1\n',
+          'tools/typings/UnrealEngine/AssetTools.py': 'X = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PY_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/filename-casing')).toEqual([]);
+        },
+      );
+    });
+
+    it('flags non-snake_case .py files and directories under python.roots', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/BadDir/mesh_ops.py': 'X = 1\n',
+          'tools/gmtools/core/CamelCase.py': 'X = 1\n',
+          'tools/gmtools/core/kebab-file.py': 'X = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PY_CONFIG);
+          const casingDiags = diags.filter((d) => d.rule === 'python/filename-casing');
+          expect(casingDiags.map((d) => d.file).sort()).toEqual([
+            'tools/gmtools/BadDir',
+            'tools/gmtools/core/CamelCase.py',
+            'tools/gmtools/core/kebab-file.py',
+          ]);
+        },
+      );
+    });
+
+    it('respects enforceSnakeCase: false', async () => {
+      const config: GmLintConfig = {
+        ...DEFAULT_CONFIG,
+        python: {
+          roots: ['tools'],
+          enforceSnakeCase: false,
+        },
+      };
+      await withTempRepo(
+        {
+          'tools/BadDir/CamelCase.py': 'X = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, config);
+          expect(diags.filter((d) => d.rule === 'python/filename-casing')).toEqual([]);
+        },
+      );
+    });
+  });
+
+  describe('python/no-milestone-names', () => {
+    it('passes durable domain names including words containing pass or ea', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/core/passthrough.py': 'X = 1\n',
+          'tools/gmtools/core/feature_set.py': 'X = 1\n',
+          'tools/gmtools/core/compass_align.py': 'X = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PY_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/no-milestone-names')).toEqual([]);
+        },
+      );
+    });
+
+    it('flags ea01..ea99, ea_01..ea_99, pass1..pass9, and sprint1..sprint99 in dirs and filenames', async () => {
+      await withTempRepo(
+        {
+          'tools/ea01/builder.py': 'X = 1\n',
+          'tools/ea_12/exporter.py': 'X = 1\n',
+          'tools/sprint14/runner.py': 'X = 1\n',
+          'tools/gmtools/recipes/pass2_bake.py': 'X = 1\n',
+          'tools/gmtools/recipes/hero_ea99.py': 'X = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PY_CONFIG);
+          const milestoneDiags = diags.filter((d) => d.rule === 'python/no-milestone-names');
+          expect(milestoneDiags.map((d) => d.file).sort()).toEqual([
+            'tools/ea01',
+            'tools/ea_12',
+            'tools/gmtools/recipes/hero_ea99.py',
+            'tools/gmtools/recipes/pass2_bake.py',
+            'tools/sprint14',
+          ]);
+        },
+      );
+    });
+  });
+
+  describe('python/no-direct-engine-boilerplate', () => {
+    const GAME_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        banDirectEngineBoilerplate: true,
+      },
+    };
+
+    it('does not trigger when banDirectEngineBoilerplate is omitted or false', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/unreal/materials.py': [
+            'import unreal',
+            '',
+            'def make_node(mat: object) -> object:',
+            '    return unreal.MaterialEditingLibrary.create_material_expression(mat)',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PY_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/no-direct-engine-boilerplate')).toEqual([]);
+        },
+      );
+    });
+
+    it('flags direct Unreal, Blender, and PIL boilerplate calls with gmtools guidance', async () => {
+      await withTempRepo(
+        {
+          'tools/game_pkg/recipes/bad_calls.py': [
+            'import bpy',
+            'import unreal',
+            'from PIL import ImageFont',
+            '',
+            'def run(mat: object) -> None:',
+            '    unreal.MaterialEditingLibrary.create_material_expression(mat)',
+            '    task = unreal.AssetImportTask()',
+            '    ui = unreal.FbxImportUI()',
+            '    bpy.ops.export_scene.fbx(filepath="out.fbx")  # blender-ops: export',
+            '    font = ImageFont.truetype("arial.ttf", 16)',
+            '',
+          ].join('\n'),
+          'tools/game_pkg/recipes/clean_calls.py': [
+            'def describe() -> str:',
+            '    """Mentions create_material_expression and AssetImportTask in docs only."""',
+            '    return "Use gmtools helpers"',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, GAME_CONFIG);
+          const bpDiags = diags.filter((d) => d.rule === 'python/no-direct-engine-boilerplate');
+          expect(bpDiags.map((d) => d.line)).toEqual([6, 7, 8, 9, 10]);
+          expect(bpDiags[0]?.message).toContain('gmtools.unreal.materials');
+          expect(bpDiags[1]?.message).toContain('gmtools.unreal.importer');
+          expect(bpDiags[2]?.message).toContain('gmtools.unreal.importer');
+          expect(bpDiags[3]?.message).toContain('gmtools.blender.export');
+          expect(bpDiags[4]?.message).toContain('gmtools.imaging.fonts');
+        },
+      );
+    });
+  });
+
+  describe('python/no-sys-path-mutation', () => {
+    const SYS_PATH_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        banSysPathMutation: true,
+      },
+    };
+
+    it('passes clean imports and flags sys.path.insert and sys.path.append', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/core/clean.py': 'import sys\n\nVERSION = sys.version\n',
+          'tools/gmtools/core/mutator.py': [
+            'import sys',
+            '',
+            'sys.path.insert(0, "vendor")',
+            'sys.path.append("extra")',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, SYS_PATH_CONFIG);
+          const sysDiags = diags.filter((d) => d.rule === 'python/no-sys-path-mutation');
+          expect(sysDiags.map((d) => [d.file, d.line])).toEqual([
+            ['tools/gmtools/core/mutator.py', 3],
+            ['tools/gmtools/core/mutator.py', 4],
+          ]);
+        },
+      );
+    });
+  });
+
+  describe('python/no-hardcoded-paths', () => {
+    const PATH_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        banHardcodedPaths: true,
+      },
+    };
+
+    it('flags C:\\, C:/, D:\\, E:\\, E:/, /Users/, and /home/ in strings and supports suppression', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/core/paths.py': [
+            'GOOD_REL = "assets/textures/wood.png"',
+            'GOOD_UE = "/Game/Materials/M_Base"',
+            'GOOD_URL = "https://example.com/api"',
+            'BAD_C_BS = r"C:\\Assets\\mesh.fbx"',
+            'BAD_C_FS = "C:/Assets/mesh.fbx"',
+            'BAD_E_BS = r"E:\\Builds\\out.fbx"',
+            'BAD_E_FS = "E:/Builds/out.fbx"',
+            'BAD_D_BS = r"D:\\Work\\file.txt"',
+            'BAD_MAC = "/Users/dev/project"',
+            'BAD_LINUX = "/home/dev/project"',
+            '# gm-lint-disable-next-line python/no-hardcoded-paths',
+            'SUPPRESSED = r"C:\\Windows\\Fonts\\arial.ttf"',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PATH_CONFIG);
+          const pathDiags = diags.filter((d) => d.rule === 'python/no-hardcoded-paths');
+          expect(pathDiags.map((d) => d.line)).toEqual([4, 5, 6, 7, 8, 9, 10]);
+        },
+      );
+    });
+  });
+
+  describe('python/require-blender-ops-reason', () => {
+    const BPY_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        requireBlenderOpsReason: true,
+      },
+    };
+
+    it('passes when # blender-ops: <reason> is on same or preceding line and flags unannotated calls', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/blender/ops_test.py': [
+            'import bpy',
+            '',
+            'def run() -> None:',
+            '    bpy.ops.object.join()  # blender-ops: no pure data-block join API',
+            '    # blender-ops: FBX export operator required for UE skeletal mesh',
+            '    bpy.ops.export_scene.fbx(filepath="out.fbx")',
+            '    bpy.ops.mesh.primitive_cube_add()',
+            '    bpy.ops.object.delete()  # blender-ops:',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, BPY_CONFIG);
+          const bpyDiags = diags.filter((d) => d.rule === 'python/require-blender-ops-reason');
+          expect(bpyDiags.map((d) => d.line)).toEqual([7, 8]);
+        },
+      );
+    });
+  });
+
+  describe('python/no-globals-injection', () => {
+    it('flags globals()[...] = ... and globals().update(...) while allowing clean code', async () => {
+      await withTempRepo(
+        {
+          'tools/gmtools/core/globals_test.py': [
+            'def clean() -> dict[str, int]:',
+            '    return {"ok": 1}',
+            '',
+            'def bad() -> None:',
+            '    globals()["X"] = 1',
+            '    globals().update({"Y": 2})',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PY_CONFIG);
+          const globDiags = diags.filter((d) => d.rule === 'python/no-globals-injection');
+          expect(globDiags.map((d) => d.line)).toEqual([5, 6]);
+        },
+      );
+    });
+  });
+
+  describe('python/pipeline-entrypoint', () => {
+    const PIPE_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        requirePipelineEntrypoint: true,
+      },
+    };
+
+    it('passes pipelines/__init__.py and pipelines with __main__ guard, and flags missing guard', async () => {
+      await withTempRepo(
+        {
+          'tools/gs_tools/pipelines/__init__.py': '',
+          'tools/gs_tools/pipelines/good_pipeline.py': [
+            'def main() -> None:',
+            '    pass',
+            '',
+            'if __name__ == "__main__":',
+            '    main()',
+            '',
+          ].join('\n'),
+          'tools/gs_tools/pipelines/bad_pipeline.py': [
+            'def run() -> None:',
+            '    pass',
+            '',
+          ].join('\n'),
+          'tools/gs_tools/recipes/not_a_pipeline.py': 'VALUE = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, PIPE_CONFIG);
+          const pipeDiags = diags.filter((d) => d.rule === 'python/pipeline-entrypoint');
+          expect(pipeDiags.map((d) => d.file)).toEqual(['tools/gs_tools/pipelines/bad_pipeline.py']);
+        },
+      );
+    });
+  });
+
+  describe('python/no-binary-artifacts', () => {
+    const ARTIFACT_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        toolsRoot: 'tools',
+        roots: ['tools'],
+        banBinaryArtifacts: true,
+      },
+    };
+
+    it('allows .npy inside data/ and flags image/log artifacts anywhere and .npy outside data/', async () => {
+      await withTempRepo(
+        {
+          'tools/data/heightmap.npy': Buffer.from([1, 2, 3]),
+          'tools/gmtools/core/cache.npy': Buffer.from([1, 2, 3]),
+          'tools/preview.png': Buffer.from([1, 2, 3]),
+          'tools/gmtools/imaging/ref.jpg': Buffer.from([1, 2, 3]),
+          'tools/gmtools/imaging/ref.jpeg': Buffer.from([1, 2, 3]),
+          'tools/gmtools/imaging/ref.webp': Buffer.from([1, 2, 3]),
+          'tools/gmtools/imaging/ref.tga': Buffer.from([1, 2, 3]),
+          'tools/gmtools/imaging/ref.psd': Buffer.from([1, 2, 3]),
+          'tools/run.log': 'done\n',
+          'docs/diagram.png': Buffer.from([1, 2, 3]),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, ARTIFACT_CONFIG);
+          const artDiags = diags.filter((d) => d.rule === 'python/no-binary-artifacts');
+          expect(artDiags.map((d) => d.file).sort()).toEqual([
+            'tools/gmtools/core/cache.npy',
+            'tools/gmtools/imaging/ref.jpeg',
+            'tools/gmtools/imaging/ref.jpg',
+            'tools/gmtools/imaging/ref.psd',
+            'tools/gmtools/imaging/ref.tga',
+            'tools/gmtools/imaging/ref.webp',
+            'tools/preview.png',
+            'tools/run.log',
           ]);
         },
       );

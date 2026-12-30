@@ -10,6 +10,9 @@ import type { SyntaxNode, SyntaxTree } from '../parser.ts';
 import type { ScannedWorkspace } from '../scanner.ts';
 
 const SNAKE_CASE_PY_RE = /^[a-z][a-z0-9_]*\.py$/;
+const SNAKE_CASE_DIR_RE = /^[a-z][a-z0-9_]*$/;
+const MILESTONE_NAME_RE =
+  /(?:^|[_\-.])(?:ea_?(?:0[1-9]|[1-9]\d)|pass_?[1-9]|sprint_?(?:0?[1-9]|[1-9]\d))(?:$|[_\-.])/i;
 const PY_BANNER_RE = /^#\s*[=\-*~#]{5,}/;
 const PY_DIRECTIVE_RE =
   /^#\s*(?:!\/|-\*-|noqa\b|pyright:|type:\s*ignore|ruff:|blender-ops:|gm-lint-disable|SAFETY:|SPDX-License-Identifier:|Copyright\b)/i;
@@ -17,13 +20,34 @@ const PY_TODO_RE = /\b(?:TODO|FIXME|HACK|XXX)\b/;
 const PY_HISTORY_RE = /\b(?:used to|previously|formerly)\b/i;
 const PY_COMMENTED_CODE_RE =
   /^#\s*(?:def\s+\w+\(|class\s+\w+|import\s+\w+|from\s+\w+\s+import|if\s+.*:|for\s+.*:|return\b|bpy\.|unreal\.)/;
-const HARDCODED_PATH_RE =
-  /(["'])(?:[A-Za-z]:(?:\\+|\/)(?:Users|Development|Projects|Program Files)|\/Users\/|\/home\/)/;
+const HARDCODED_PATH_STR_RE = /(?:["']|\s|^)(?:[A-Za-z]:(?:\\+|\/)|\/Users\/|\/home\/)/;
+const GLOBALS_INJECTION_RE =
+  /\bglobals\s*\(\s*\)\s*(?:\[[^\]]*\]\s*=|\.(?:update|setdefault)\s*\()/;
+const BLENDER_OPS_REASON_RE = /#\s*blender-ops:\s*\S+/;
+const MAIN_ENTRYPOINT_RE =
+  /^\s*if\s+(?:__name__\s*==\s*["']__main__["']|["']__main__["']\s*==\s*__name__)\s*:/m;
 
-const PYTHON_RUNTIME_SLICES = new Set(['core', 'blender', 'unreal', 'imaging', 'recipes']);
+const PYTHON_RUNTIME_SLICES = new Set([
+  'core',
+  'blender',
+  'unreal',
+  'imaging',
+  'audio',
+  'layers',
+  'recipes',
+  'pipelines',
+]);
 const BLENDER_RUNTIME_MODULES = new Set(['bpy', 'bmesh']);
 const UNREAL_RUNTIME_MODULES = new Set(['unreal']);
 const BOUNDED_SLICES = new Set(['types', 'core', 'blender', 'unreal']);
+const IGNORED_PY_TOOL_ENTRIES = new Set([
+  '__pycache__',
+  '.venv',
+  '.pytest_cache',
+  '.ruff_cache',
+  '.mypy_cache',
+]);
+const BANNED_PY_ARTIFACT_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.tga', '.psd', '.log'];
 
 interface ResolvedPythonPackage {
   name: string;
@@ -33,13 +57,29 @@ interface ResolvedPythonPackage {
 
 interface ResolvedPythonSettings {
   roots: string[];
+  toolsRoot: string | null;
+  hasExplicitToolsRoot: boolean;
+  allowedRootEntries: Set<string> | null;
   packages: ResolvedPythonPackage[];
   bannedDirs: Set<string>;
+  enforceSnakeCase: boolean;
+  banDirectEngineBoilerplate: boolean;
+  banSysPathMutation: boolean;
+  banHardcodedPaths: boolean;
+  requireBlenderOpsReason: boolean;
+  requirePipelineEntrypoint: boolean;
+  banBinaryArtifacts: boolean;
 }
 
 function normalizeRelPath(p: string): string {
   const clean = p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
   return clean === '.' ? '' : clean;
+}
+
+function getRelativeToRoot(file: string, root: string): string | null {
+  if (root === '') return file;
+  if (file.startsWith(`${root}/`)) return file.slice(root.length + 1);
+  return null;
 }
 
 function resolvePythonSettings(config: GmLintConfig): ResolvedPythonSettings | null {
@@ -69,8 +109,34 @@ function resolvePythonSettings(config: GmLintConfig): ResolvedPythonSettings | n
   for (const r of rawRoots) {
     rootSet.add(normalizeRelPath(r));
   }
+  const hasExplicitToolsRoot = config.python.toolsRoot !== undefined;
+  const explicitToolsRoot = hasExplicitToolsRoot ? normalizeRelPath(config.python.toolsRoot!) : null;
+  if (explicitToolsRoot !== null) {
+    rootSet.add(explicitToolsRoot);
+  }
   for (const pkg of packages) {
     if (pkg.path) rootSet.add(pkg.path);
+  }
+
+  const roots = [...rootSet];
+  const toolsRoot =
+    explicitToolsRoot !== null
+      ? explicitToolsRoot
+      : config.python.allowedRootEntries && roots.length > 0
+        ? (roots[0] ?? null)
+        : null;
+
+  let allowedRootEntries: Set<string> | null = null;
+  if (config.python.allowedRootEntries && config.python.allowedRootEntries.length > 0) {
+    allowedRootEntries = new Set(config.python.allowedRootEntries);
+    if (toolsRoot !== null) {
+      for (const pkg of packages) {
+        const rel = getRelativeToRoot(pkg.path, toolsRoot);
+        if (rel && !rel.includes('/')) {
+          allowedRootEntries.add(rel);
+        }
+      }
+    }
   }
 
   const bannedDirs = new Set(
@@ -78,9 +144,19 @@ function resolvePythonSettings(config: GmLintConfig): ResolvedPythonSettings | n
   );
 
   return {
-    roots: [...rootSet],
+    roots,
+    toolsRoot,
+    hasExplicitToolsRoot,
+    allowedRootEntries,
     packages,
     bannedDirs,
+    enforceSnakeCase: config.python.enforceSnakeCase ?? true,
+    banDirectEngineBoilerplate: config.python.banDirectEngineBoilerplate ?? false,
+    banSysPathMutation: config.python.banSysPathMutation ?? true,
+    banHardcodedPaths: config.python.banHardcodedPaths ?? true,
+    requireBlenderOpsReason: config.python.requireBlenderOpsReason ?? false,
+    requirePipelineEntrypoint: config.python.requirePipelineEntrypoint ?? false,
+    banBinaryArtifacts: config.python.banBinaryArtifacts ?? false,
   };
 }
 
@@ -89,6 +165,16 @@ function isFileUnderRoots(file: string, roots: string[]): boolean {
     if (root === '' || file === root || file.startsWith(`${root}/`)) {
       return true;
     }
+  }
+  return false;
+}
+
+function isInsideTypings(file: string, roots: string[]): boolean {
+  for (const root of roots) {
+    const rel = getRelativeToRoot(file, root);
+    if (rel === null) continue;
+    const dirs = rel.split('/').slice(0, -1);
+    if (dirs.includes('typings')) return true;
   }
   return false;
 }
@@ -152,6 +238,22 @@ function collectPyComments(tree: SyntaxTree): SyntaxNode[] {
     }
   }
   return comments;
+}
+
+function collectPyNodesByType(tree: SyntaxTree, nodeType: string): SyntaxNode[] {
+  const matches: SyntaxNode[] = [];
+  const stack: SyntaxNode[] = [tree.rootNode];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node.type === nodeType) {
+      matches.push(node);
+    }
+    for (let i = node.childCount - 1; i >= 0; i--) {
+      const child = node.child(i);
+      if (child) stack.push(child);
+    }
+  }
+  return matches;
 }
 
 function getImportedNodesAfterImportKeyword(stmt: SyntaxNode): SyntaxNode[] {
@@ -250,6 +352,82 @@ function checkPythonNoAny(
   }
 
   walk(tree.rootNode);
+  return diagnostics;
+}
+
+function checkDirectEngineBoilerplate(
+  file: string,
+  tree: SyntaxTree,
+  config: GmLintConfig,
+  settings: ResolvedPythonSettings,
+): Diagnostic[] {
+  if (
+    !settings.banDirectEngineBoilerplate ||
+    !isRuleEnabled(config, 'python/no-direct-engine-boilerplate') ||
+    !isFileUnderRoots(file, settings.roots)
+  ) {
+    return [];
+  }
+
+  const diagnostics: Diagnostic[] = [];
+  const calls = collectPyNodesByType(tree, 'call');
+
+  for (const callNode of calls) {
+    const fnNode = callNode.childForFieldName('function');
+    if (!fnNode) continue;
+    const fnText = fnNode.text;
+
+    let message: string | null = null;
+    if (fnText === 'create_material_expression' || fnText.endsWith('.create_material_expression')) {
+      message =
+        'Direct call to "create_material_expression" is disallowed; use gmtools.unreal.materials instead.';
+    } else if (fnText === 'AssetImportTask' || fnText.endsWith('.AssetImportTask')) {
+      message =
+        'Direct call to "AssetImportTask" is disallowed; use gmtools.unreal.importer instead.';
+    } else if (fnText === 'FbxImportUI' || fnText.endsWith('.FbxImportUI')) {
+      message = 'Direct call to "FbxImportUI" is disallowed; use gmtools.unreal.importer instead.';
+    } else if (fnText === 'bpy.ops.export_scene.fbx') {
+      message =
+        'Direct call to "bpy.ops.export_scene.fbx" is disallowed; use gmtools.blender.export instead.';
+    } else if (fnText === 'ImageFont.truetype' || fnText.endsWith('.ImageFont.truetype')) {
+      message =
+        'Direct call to "ImageFont.truetype" is disallowed; use gmtools.imaging.fonts instead.';
+    }
+
+    if (message) {
+      diagnostics.push({
+        file,
+        line: fnNode.startPosition.row + 1,
+        column: fnNode.startPosition.column + 1,
+        rule: 'python/no-direct-engine-boilerplate',
+        message,
+      });
+    }
+  }
+
+  return diagnostics;
+}
+
+function checkHardcodedPaths(file: string, tree: SyntaxTree): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+  const strings = collectPyNodesByType(tree, 'string');
+  const reportedLines = new Set<number>();
+
+  for (const strNode of strings) {
+    if (!HARDCODED_PATH_STR_RE.test(strNode.text)) continue;
+    const lineNum = strNode.startPosition.row + 1;
+    if (reportedLines.has(lineNum)) continue;
+    reportedLines.add(lineNum);
+    diagnostics.push({
+      file,
+      line: lineNum,
+      column: strNode.startPosition.column + 1,
+      rule: 'python/no-hardcoded-paths',
+      message:
+        'Hardcoded machine-specific file path is disallowed; use env vars, CLI args, or relative Paths.',
+    });
+  }
+
   return diagnostics;
 }
 
@@ -458,17 +636,187 @@ export function checkPythonArchitecture(
 
   const diagnostics: Diagnostic[] = [];
 
+  if (
+    isRuleEnabled(config, 'python/root-structure') &&
+    settings.toolsRoot !== null &&
+    (settings.allowedRootEntries !== null || settings.hasExplicitToolsRoot)
+  ) {
+    const reportedRootEntries = new Set<string>();
+    const prefix = settings.toolsRoot === '' ? '' : `${settings.toolsRoot}/`;
+    const rootLabel = settings.toolsRoot || '.';
+
+    for (const file of workspace.allFiles) {
+      const rel = getRelativeToRoot(file, settings.toolsRoot);
+      if (rel === null) continue;
+
+      const parts = rel.split('/');
+      const topEntry = parts[0] ?? '';
+      if (!topEntry || IGNORED_PY_TOOL_ENTRIES.has(topEntry)) continue;
+
+      const entryKey = `${prefix}${topEntry}`;
+      if (reportedRootEntries.has(entryKey)) continue;
+
+      if (parts.length === 1 && topEntry.endsWith('.py')) {
+        reportedRootEntries.add(entryKey);
+        diagnostics.push({
+          file: entryKey,
+          line: 1,
+          column: 1,
+          rule: 'python/root-structure',
+          message: `Loose Python script "${topEntry}" is disallowed at "${rootLabel}/"; move it into a package slice or pipelines/ directory.`,
+        });
+        continue;
+      }
+
+      if (settings.allowedRootEntries !== null && !settings.allowedRootEntries.has(topEntry)) {
+        reportedRootEntries.add(entryKey);
+        diagnostics.push({
+          file: entryKey,
+          line: 1,
+          column: 1,
+          rule: 'python/root-structure',
+          message: `Top-level entry "${topEntry}" inside "${rootLabel}/" is not in allowedRootEntries ([${[...settings.allowedRootEntries].join(', ')}]).`,
+        });
+      }
+    }
+  }
+
+  if (
+    settings.enforceSnakeCase &&
+    isRuleEnabled(config, 'python/filename-casing') &&
+    settings.roots.length > 0
+  ) {
+    const reportedBadDirs = new Set<string>();
+
+    for (const file of workspace.allFiles) {
+      for (const root of settings.roots) {
+        const rel = getRelativeToRoot(file, root);
+        if (rel === null) continue;
+
+        const dirParts = rel.split('/').slice(0, -1);
+        for (let idx = 0; idx < dirParts.length; idx++) {
+          const seg = dirParts[idx] ?? '';
+          if (seg === 'typings') break;
+          if (!seg || seg.startsWith('.') || seg === '__pycache__') continue;
+
+          if (!SNAKE_CASE_DIR_RE.test(seg)) {
+            const subPath = dirParts.slice(0, idx + 1).join('/');
+            const dirKey = root === '' ? subPath : `${root}/${subPath}`;
+            if (!reportedBadDirs.has(dirKey)) {
+              reportedBadDirs.add(dirKey);
+              diagnostics.push({
+                file: dirKey,
+                line: 1,
+                column: 1,
+                rule: 'python/filename-casing',
+                message: `Python directory "${seg}" must be snake_case.`,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (isRuleEnabled(config, 'python/no-milestone-names') && settings.roots.length > 0) {
+    const reportedMilestone = new Set<string>();
+
+    for (const file of workspace.allFiles) {
+      for (const root of settings.roots) {
+        const rel = getRelativeToRoot(file, root);
+        if (rel === null) continue;
+
+        const parts = rel.split('/');
+        const dirParts = parts.slice(0, -1);
+        let inTypings = false;
+
+        for (let idx = 0; idx < dirParts.length; idx++) {
+          const seg = dirParts[idx] ?? '';
+          if (seg === 'typings') {
+            inTypings = true;
+            break;
+          }
+          if (MILESTONE_NAME_RE.test(seg)) {
+            const subPath = dirParts.slice(0, idx + 1).join('/');
+            const dirKey = root === '' ? subPath : `${root}/${subPath}`;
+            if (!reportedMilestone.has(dirKey)) {
+              reportedMilestone.add(dirKey);
+              diagnostics.push({
+                file: dirKey,
+                line: 1,
+                column: 1,
+                rule: 'python/no-milestone-names',
+                message: `Milestone/release token in directory "${seg}" is disallowed; use durable domain names instead.`,
+              });
+            }
+          }
+        }
+
+        if (!inTypings && file.endsWith('.py')) {
+          const base = posix.basename(file);
+          const stem = posix.basename(file, '.py');
+          if (MILESTONE_NAME_RE.test(stem) && !reportedMilestone.has(file)) {
+            reportedMilestone.add(file);
+            diagnostics.push({
+              file,
+              line: 1,
+              column: 1,
+              rule: 'python/no-milestone-names',
+              message: `Milestone/release token in Python filename "${base}" is disallowed; use durable domain names instead.`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (settings.banBinaryArtifacts && isRuleEnabled(config, 'python/no-binary-artifacts')) {
+    const artifactRoots = settings.toolsRoot !== null ? [settings.toolsRoot] : settings.roots;
+    const reportedArtifacts = new Set<string>();
+
+    for (const file of workspace.allFiles) {
+      if (reportedArtifacts.has(file)) continue;
+      for (const root of artifactRoots) {
+        const rel = getRelativeToRoot(file, root);
+        if (rel === null) continue;
+
+        const lower = file.toLowerCase();
+        if (BANNED_PY_ARTIFACT_EXTS.some((ext) => lower.endsWith(ext))) {
+          reportedArtifacts.add(file);
+          diagnostics.push({
+            file,
+            line: 1,
+            column: 1,
+            rule: 'python/no-binary-artifacts',
+            message: `Binary/log artifact "${file}" is disallowed inside Python tools directory.`,
+          });
+          break;
+        }
+
+        if (lower.endsWith('.npy')) {
+          const dirParts = rel.split('/').slice(0, -1);
+          if (!dirParts.includes('data')) {
+            reportedArtifacts.add(file);
+            diagnostics.push({
+              file,
+              line: 1,
+              column: 1,
+              rule: 'python/no-binary-artifacts',
+              message: `NumPy artifact "${file}" is only allowed inside a data/ directory.`,
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
+
   if (isRuleEnabled(config, 'python/banned-dirs') && settings.roots.length > 0) {
     const reportedBanned = new Set<string>();
 
     for (const file of workspace.allFiles) {
       for (const root of settings.roots) {
-        let rel: string | null = null;
-        if (root === '') {
-          rel = file;
-        } else if (file.startsWith(`${root}/`)) {
-          rel = file.slice(root.length + 1);
-        }
+        const rel = getRelativeToRoot(file, root);
         if (rel === null) continue;
 
         const parts = rel.split('/').slice(0, -1);
@@ -535,13 +883,28 @@ export function checkPythonFile(
   const diagnostics: Diagnostic[] = [];
   const baseName = posix.basename(file);
   const lines = content.split(/\r?\n/);
+  const pySettings = resolvePythonSettings(config);
+  const inPyRoots = pySettings ? isFileUnderRoots(file, pySettings.roots) : false;
 
-  if (
-    isRuleEnabled(config, 'naming/python-snake-case') &&
-    baseName !== '__init__.py' &&
-    baseName !== '__main__.py' &&
-    !SNAKE_CASE_PY_RE.test(baseName)
-  ) {
+  const isBadSnakeCaseFile =
+    baseName !== '__init__.py' && baseName !== '__main__.py' && !SNAKE_CASE_PY_RE.test(baseName);
+
+  if (pySettings && inPyRoots) {
+    if (
+      pySettings.enforceSnakeCase &&
+      isRuleEnabled(config, 'python/filename-casing') &&
+      !isInsideTypings(file, pySettings.roots) &&
+      isBadSnakeCaseFile
+    ) {
+      diagnostics.push({
+        file,
+        line: 1,
+        column: 1,
+        rule: 'python/filename-casing',
+        message: `Python filename "${baseName}" must be snake_case.`,
+      });
+    }
+  } else if (isRuleEnabled(config, 'naming/python-snake-case') && isBadSnakeCaseFile) {
     diagnostics.push({
       file,
       line: 1,
@@ -602,11 +965,35 @@ export function checkPythonFile(
     }
   }
 
+  const shouldCheckSysPath =
+    isRuleEnabled(config, 'python/no-sys-path-mutation') &&
+    (!pySettings || (pySettings.banSysPathMutation && inPyRoots));
+
+  const shouldCheckHardcodedPaths =
+    isRuleEnabled(config, 'python/no-hardcoded-paths') &&
+    (!pySettings || (pySettings.banHardcodedPaths && inPyRoots));
+
+  const shouldCheckRequireBlenderOps =
+    pySettings !== null &&
+    pySettings.requireBlenderOpsReason &&
+    inPyRoots &&
+    isRuleEnabled(config, 'python/require-blender-ops-reason');
+
+  const shouldCheckLegacyBlenderOps =
+    !shouldCheckRequireBlenderOps &&
+    config.python?.requireBlenderOpsReason !== false &&
+    isRuleEnabled(config, 'python/no-unannotated-bpy-ops');
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
     const lineNum = i + 1;
+    const isCommentLine = /^\s*#/.test(line);
 
-    if (isRuleEnabled(config, 'python/no-globals-injection') && /\bglobals\s*\(\s*\)/.test(line)) {
+    if (
+      !isCommentLine &&
+      isRuleEnabled(config, 'python/no-globals-injection') &&
+      GLOBALS_INJECTION_RE.test(line)
+    ) {
       diagnostics.push({
         file,
         line: lineNum,
@@ -616,50 +1003,69 @@ export function checkPythonFile(
       });
     }
 
-    if (
-      isRuleEnabled(config, 'python/no-sys-path-mutation') &&
-      /\bsys\.path\.(?:insert|append)\s*\(/.test(line)
-    ) {
+    if (!isCommentLine && shouldCheckSysPath && /\bsys\.path\.(?:insert|append)\s*\(/.test(line)) {
       diagnostics.push({
         file,
         line: lineNum,
         column: 1,
         rule: 'python/no-sys-path-mutation',
-        message: 'Mutating sys.path at runtime is disallowed; package modules cleanly with pyproject.toml/uv.',
-      });
-    }
-
-    if (isRuleEnabled(config, 'python/no-hardcoded-paths') && HARDCODED_PATH_RE.test(line)) {
-      diagnostics.push({
-        file,
-        line: lineNum,
-        column: 1,
-        rule: 'python/no-hardcoded-paths',
-        message: 'Hardcoded machine-specific file path is disallowed; use env vars, CLI args, or relative Paths.',
-      });
-    }
-
-    if (
-      isRuleEnabled(config, 'python/no-unannotated-bpy-ops') &&
-      /\bbpy\.ops\./.test(line) &&
-      !/#\s*blender-ops:/.test(line) &&
-      !/#\s*blender-ops:/.test(lines[i - 1] ?? '')
-    ) {
-      diagnostics.push({
-        file,
-        line: lineNum,
-        column: 1,
-        rule: 'python/no-unannotated-bpy-ops',
         message:
-          'Prefer bpy.data/bmesh over context-sensitive bpy.ops; if unavoidable, annotate with "# blender-ops: <reason>".',
+          'Mutating sys.path at runtime is disallowed; package modules cleanly with pyproject.toml/uv.',
       });
+    }
+
+    if (!isCommentLine && /\bbpy\.ops\.[a-zA-Z_]\w*/.test(line)) {
+      const hasReason =
+        BLENDER_OPS_REASON_RE.test(line) || BLENDER_OPS_REASON_RE.test(lines[i - 1] ?? '');
+      if (!hasReason) {
+        if (shouldCheckRequireBlenderOps) {
+          diagnostics.push({
+            file,
+            line: lineNum,
+            column: 1,
+            rule: 'python/require-blender-ops-reason',
+            message:
+              'Prefer bpy.data/bmesh over context-sensitive bpy.ops; if unavoidable, annotate with "# blender-ops: <reason>" on the same or preceding line.',
+          });
+        } else if (shouldCheckLegacyBlenderOps) {
+          diagnostics.push({
+            file,
+            line: lineNum,
+            column: 1,
+            rule: 'python/no-unannotated-bpy-ops',
+            message:
+              'Prefer bpy.data/bmesh over context-sensitive bpy.ops; if unavoidable, annotate with "# blender-ops: <reason>".',
+          });
+        }
+      }
     }
   }
 
-  const pySettings = resolvePythonSettings(config);
+  if (shouldCheckHardcodedPaths) {
+    diagnostics.push(...checkHardcodedPaths(file, tree));
+  }
+
   if (pySettings) {
     diagnostics.push(...checkPythonNoAny(file, tree, config, pySettings));
     diagnostics.push(...checkPythonImportBoundaries(file, tree, config, pySettings));
+    diagnostics.push(...checkDirectEngineBoilerplate(file, tree, config, pySettings));
+
+    if (
+      pySettings.requirePipelineEntrypoint &&
+      inPyRoots &&
+      isRuleEnabled(config, 'python/pipeline-entrypoint') &&
+      baseName !== '__init__.py' &&
+      file.split('/').slice(0, -1).includes('pipelines') &&
+      !MAIN_ENTRYPOINT_RE.test(content)
+    ) {
+      diagnostics.push({
+        file,
+        line: 1,
+        column: 1,
+        rule: 'python/pipeline-entrypoint',
+        message: `Pipeline module "${file}" must define an \`if __name__ == "__main__":\` entrypoint.`,
+      });
+    }
   }
 
   return diagnostics;

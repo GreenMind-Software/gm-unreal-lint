@@ -37,12 +37,19 @@ All rules default to `error` and can be disabled per repository in `gm-lint.json
 
 ## Python / Blender & Hygiene
 - `python/no-comments` — Bans inline comments, banners, ticket IDs, TODOs, and commented-out code.
-- `python/no-globals-injection` — Bans dynamic `globals()` injection.
-- `python/no-sys-path-mutation` — Bans `sys.path.insert`/`append`.
-- `python/no-hardcoded-paths` — Bans hardcoded machine-specific paths.
-- `python/no-unannotated-bpy-ops` — Requires `# blender-ops: <reason>` on `bpy.ops.*` calls.
-- `python/banned-dirs` — Bans grab-bag directories (`utils`, `helpers`, `misc`, `common`, `shared`) inside configured `python.roots` (enabled when `"python"` is configured in `gm-lint.json`).
+- `python/root-structure` — Whitelists top-level entries inside `python.toolsRoot` (when `allowedRootEntries` or `toolsRoot` is configured) and bans loose `tools/*.py` scripts.
+- `python/filename-casing` — Enforces `snake_case.py` (or `__init__.py`/`__main__.py`) and `snake_case` directories under `python.roots` excluding `typings/` (default on when `"python"` is configured; toggle with `python.enforceSnakeCase`).
+- `python/no-milestone-names` — Bans release/milestone tokens (`ea01`..`ea99`, `ea_01`..`ea_99`, `pass1`..`pass9`, `sprint1`..`sprint99`) in Python directory and file names under `python.roots`.
+- `python/no-direct-engine-boilerplate` — When `python.banDirectEngineBoilerplate: true`, flags direct calls to `create_material_expression`, `AssetImportTask`, `FbxImportUI`, `bpy.ops.export_scene.fbx`, and `ImageFont.truetype` and directs callers to `gmtools.unreal.materials`, `gmtools.unreal.importer`, `gmtools.blender.export`, and `gmtools.imaging.fonts`.
+- `python/no-globals-injection` — Bans dynamic `globals()[...] = ...` and `globals().update(...)` injection.
+- `python/no-sys-path-mutation` — Bans `sys.path.insert`/`append` (`python.banSysPathMutation`).
+- `python/no-hardcoded-paths` — Bans machine-specific absolute paths (`C:\`, `C:/`, `D:\`, `E:\`, `E:/`, `/Users/`, `/home/`) in string literals (`python.banHardcodedPaths`; supports `# gm-lint-disable-next-line python/no-hardcoded-paths`).
+- `python/require-blender-ops-reason` — When `python.requireBlenderOpsReason: true`, requires `# blender-ops: <reason>` on the same or immediately preceding line for all `bpy.ops.*` calls under `python.roots`.
+- `python/no-unannotated-bpy-ops` — Legacy rule requiring `# blender-ops: <reason>` on `bpy.ops.*` calls when `python.requireBlenderOpsReason` is not set.
+- `python/pipeline-entrypoint` — When `python.requirePipelineEntrypoint: true`, requires `if __name__ == "__main__":` in non-`__init__.py` files inside `pipelines/` directories.
+- `python/no-binary-artifacts` — When `python.banBinaryArtifacts: true`, bans `.png`, `.jpg`, `.jpeg`, `.webp`, `.tga`, `.psd`, `.log` anywhere inside `python.toolsRoot`/`python.roots`, and `.npy` outside `data/`.
+- `python/banned-dirs` — Bans grab-bag directories (`utils`, `helpers`, `misc`, `common`, `shared`, `lib`) inside configured `python.roots` (enabled when `"python"` is configured in `gm-lint.json`).
 - `python/no-any` — Bans `typing.Any` / `typing_extensions.Any` imports and `Any` type annotations inside configured `python.roots`.
-- `python/import-boundaries` — Enforces Python slice import boundaries: `types/` may never import runtime slices (`core`, `blender`, `unreal`, `imaging`, `recipes`) or `bpy`/`bmesh`/`unreal` outside `if TYPE_CHECKING:`; `core/` may never import `bpy`/`bmesh`/`unreal`; `blender/` may never import `unreal`; `unreal/` may never import `bpy`/`bmesh`.
-- `python/slice-structure` — Whitelists top-level subdirectories inside configured `python.packages` to `allowedPackageDirs` (default: `types`, `core`, `blender`, `unreal`, `imaging`, `recipes`, `tests`).
+- `python/import-boundaries` — Enforces Python slice import boundaries: `types/` may never import runtime slices (`core`, `blender`, `unreal`, `imaging`, `audio`, `layers`, `recipes`, `pipelines`) or `bpy`/`bmesh`/`unreal` outside `if TYPE_CHECKING:`; `core/` may never import `bpy`/`bmesh`/`unreal`; `blender/` may never import `unreal`; `unreal/` may never import `bpy`/`bmesh`.
+- `python/slice-structure` — Whitelists top-level subdirectories inside configured `python.packages` via `allowedPackageDirs` (configurable globally or per package; default: `types`, `core`, `blender`, `unreal`, `imaging`, `audio`, `layers`, `recipes`, `pipelines`, `tests`).
 - `hygiene/no-bom`, `hygiene/line-endings`, `hygiene/copyright-header`, `hygiene/doc-paths`, `hygiene/no-binary-bloat`.

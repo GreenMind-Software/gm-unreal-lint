@@ -68,13 +68,45 @@ runs:
       shell: bash
       working-directory: ${{ inputs.python-root }}
       run: |
-        curl -LsSf https://astral.sh/uv/install.sh | sh
-        export PATH="$HOME/.local/bin:$PATH"
-        uv tool run ruff check .
-        uv tool run ruff format --check .
-        if [ -f "pyrightconfig.json" ] || [ -f "pyproject.toml" ]; then
-          uv tool run basedpyright
+        if ! command -v uv >/dev/null 2>&1; then
+          curl -LsSf https://astral.sh/uv/install.sh | sh
         fi
-        if [ -f "tach.toml" ]; then
-          uv tool run tach check
+        export PATH="$HOME/.local/bin:$PATH"
+        if [ -f "tools/pyproject.toml" ]; then
+          if [ -f "tools/uv.lock" ]; then
+            uv --directory tools sync --frozen --only-group dev
+          else
+            uv --directory tools sync --only-group dev
+          fi
+          uv --directory tools run ruff check .
+          uv --directory tools run ruff format --check .
+          uv --directory tools run basedpyright
+          if [ -f "tools/tach.toml" ]; then
+            uv --directory tools run tach check
+          elif [ -f "tach.toml" ]; then
+            uv tool run tach check
+          fi
+        elif [ -f "pyproject.toml" ]; then
+          if [ -f "uv.lock" ]; then
+            uv sync --frozen --only-group dev
+            uv run ruff check .
+            uv run ruff format --check .
+            uv run basedpyright
+          else
+            uv tool run ruff check .
+            uv tool run ruff format --check .
+            uv tool run basedpyright
+          fi
+          if [ -f "tach.toml" ]; then
+            uv tool run tach check
+          fi
+        else
+          uv tool run ruff check .
+          uv tool run ruff format --check .
+          if [ -f "pyrightconfig.json" ]; then
+            uv tool run basedpyright
+          fi
+          if [ -f "tach.toml" ]; then
+            uv tool run tach check
+          fi
         fi

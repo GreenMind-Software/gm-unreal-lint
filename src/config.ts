@@ -41,12 +41,30 @@ export interface PythonPackageConfig {
 export interface PythonConfig {
   /** Python root directories relative to repo root (e.g. ["tools", "Tools/Layers"]). Falls back to top-level pythonRoots if omitted. */
   roots?: string[];
+  /** Primary tools root directory (e.g. "tools") for root-structure and binary-artifact checks. */
+  toolsRoot?: string;
+  /** Whitelisted top-level entries inside toolsRoot (e.g. ["pyproject.toml", "uv.lock", "typings", "data", "scripts", "README.md"]). */
+  allowedRootEntries?: string[];
   /** Python packages to check for slice structure and import boundaries (repo-relative paths or package config objects). */
   packages?: (string | PythonPackageConfig)[];
-  /** Banned grab-bag directory names inside Python roots (e.g. ["utils", "helpers", "misc", "common", "shared"]). */
+  /** Banned grab-bag directory names inside Python roots (e.g. ["utils", "helpers", "misc", "common", "shared", "lib"]). */
   bannedDirs?: string[];
   /** Whitelisted top-level subdirectories inside configured Python packages. */
   allowedPackageDirs?: string[];
+  /** Enforce snake_case on Python files and directories under python.roots (default true when python config is present). */
+  enforceSnakeCase?: boolean;
+  /** Ban direct Unreal/Blender/PIL engine boilerplate in game repos consuming gmtools. */
+  banDirectEngineBoilerplate?: boolean;
+  /** Ban sys.path.insert/append mutations in Python files under python.roots. */
+  banSysPathMutation?: boolean;
+  /** Ban hardcoded machine-specific absolute paths in string literals under python.roots. */
+  banHardcodedPaths?: boolean;
+  /** Require "# blender-ops: <reason>" on bpy.ops.* calls under python.roots. */
+  requireBlenderOpsReason?: boolean;
+  /** Require `if __name__ == "__main__":` entrypoint in non-__init__.py files inside pipelines/ directories. */
+  requirePipelineEntrypoint?: boolean;
+  /** Ban image/log artifacts inside toolsRoot/roots and .npy files outside data/. */
+  banBinaryArtifacts?: boolean;
 }
 
 export interface GmLintConfig {
@@ -90,7 +108,14 @@ export interface GmLintConfig {
   rules: Record<string, 'error' | 'off'>;
 }
 
-export const DEFAULT_PYTHON_BANNED_DIRS: string[] = ['utils', 'helpers', 'misc', 'common', 'shared'];
+export const DEFAULT_PYTHON_BANNED_DIRS: string[] = [
+  'utils',
+  'helpers',
+  'misc',
+  'common',
+  'shared',
+  'lib',
+];
 
 export const DEFAULT_PYTHON_ALLOWED_PACKAGE_DIRS: string[] = [
   'types',
@@ -98,7 +123,10 @@ export const DEFAULT_PYTHON_ALLOWED_PACKAGE_DIRS: string[] = [
   'blender',
   'unreal',
   'imaging',
+  'audio',
+  'layers',
   'recipes',
+  'pipelines',
   'tests',
 ];
 
