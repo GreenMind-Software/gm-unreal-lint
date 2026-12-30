@@ -39,7 +39,8 @@ const PYTHON_RUNTIME_SLICES = new Set([
 ]);
 const BLENDER_RUNTIME_MODULES = new Set(['bpy', 'bmesh']);
 const UNREAL_RUNTIME_MODULES = new Set(['unreal']);
-const BOUNDED_SLICES = new Set(['types', 'core', 'blender', 'unreal']);
+const BOUNDED_SLICES = new Set(['types', 'core', 'blender', 'unreal', 'recipes', 'pipelines']);
+const SHARED_PYTHON_PACKAGES = new Set(['gmtools', 'gmlayers']);
 const IGNORED_PY_TOOL_ENTRIES = new Set([
   '__pycache__',
   '.venv',
@@ -488,6 +489,34 @@ function checkPythonImportBoundaries(
   const { pkgName, sourceSlice, dirSegments } = sliceInfo;
   const diagnostics: Diagnostic[] = [];
 
+  const knownPackageNames = new Set(settings.packages.map((p) => p.name));
+
+  function checkPackageBoundaryViolation(
+    targetPkg: string,
+    targetSlice: string,
+    modText: string,
+  ): string | null {
+    if (sourceSlice === 'types' && targetPkg === pkgName && PYTHON_RUNTIME_SLICES.has(targetSlice)) {
+      return `Slice "types/" cannot import runtime slice "${targetSlice}" ("${modText}").`;
+    }
+    if (sourceSlice === 'recipes' && targetSlice === 'pipelines') {
+      return `Slice "recipes/" cannot import from "pipelines/" ("${modText}").`;
+    }
+    if (
+      pkgName &&
+      targetPkg &&
+      targetPkg !== pkgName &&
+      knownPackageNames.has(pkgName) &&
+      knownPackageNames.has(targetPkg) &&
+      !SHARED_PYTHON_PACKAGES.has(targetPkg) &&
+      targetSlice !== '' &&
+      targetSlice !== 'types'
+    ) {
+      return `Domain "${pkgName}" cannot import internal slice "${targetSlice}" from sibling domain "${targetPkg}" ("${modText}"); import "${targetPkg}.types" or shared "gmtools" instead.`;
+    }
+    return null;
+  }
+
   function pushViolation(node: SyntaxNode, message: string): void {
     diagnostics.push({
       file,
@@ -527,13 +556,10 @@ function checkPythonImportBoundaries(
           continue;
         }
 
-        if (sourceSlice === 'types' && pkgName && top === pkgName && parts.length >= 2) {
-          const targetSlice = parts[1] ?? '';
-          if (PYTHON_RUNTIME_SLICES.has(targetSlice)) {
-            pushViolation(
-              imported,
-              `Slice "types/" cannot import runtime slice "${targetSlice}" ("${modText}").`,
-            );
+        if (parts.length >= 2) {
+          const pkgMsg = checkPackageBoundaryViolation(top, parts[1] ?? '', modText);
+          if (pkgMsg) {
+            pushViolation(imported, pkgMsg);
           }
         }
       }
@@ -555,27 +581,20 @@ function checkPythonImportBoundaries(
           return;
         }
 
-        if (sourceSlice === 'types' && pkgName && top === pkgName) {
-          if (parts.length >= 2) {
-            const targetSlice = parts[1] ?? '';
-            if (PYTHON_RUNTIME_SLICES.has(targetSlice)) {
-              pushViolation(
-                moduleNode,
-                `Slice "types/" cannot import runtime slice "${targetSlice}" ("${modText}").`,
-              );
-            }
-          } else {
-            for (const imp of importedNames) {
-              if (PYTHON_RUNTIME_SLICES.has(imp.text)) {
-                pushViolation(
-                  imp,
-                  `Slice "types/" cannot import runtime slice "${imp.text}" from "${pkgName}".`,
-                );
-              }
+        if (parts.length >= 2) {
+          const pkgMsg = checkPackageBoundaryViolation(top, parts[1] ?? '', modText);
+          if (pkgMsg) {
+            pushViolation(moduleNode, pkgMsg);
+          }
+        } else {
+          for (const imp of importedNames) {
+            const pkgMsg = checkPackageBoundaryViolation(top, imp.text, `${top}.${imp.text}`);
+            if (pkgMsg) {
+              pushViolation(imp, pkgMsg);
             }
           }
         }
-      } else if (moduleNode?.type === 'relative_import' && sourceSlice === 'types') {
+      } else if (moduleNode?.type === 'relative_import' && (sourceSlice === 'types' || sourceSlice === 'recipes')) {
         let dots = 0;
         let relDotted: string | null = null;
         for (let i = 0; i < moduleNode.childCount; i++) {
@@ -594,20 +613,30 @@ function checkPythonImportBoundaries(
           if (relDotted) {
             const targetSegments = [...baseSegments, ...relDotted.split('.')];
             const targetSlice = targetSegments[0] ?? '';
-            if (PYTHON_RUNTIME_SLICES.has(targetSlice)) {
+            if (sourceSlice === 'types' && PYTHON_RUNTIME_SLICES.has(targetSlice)) {
               pushViolation(
                 moduleNode,
                 `Slice "types/" cannot import runtime slice "${targetSlice}" via relative import "${moduleNode.text}".`,
+              );
+            } else if (sourceSlice === 'recipes' && targetSlice === 'pipelines') {
+              pushViolation(
+                moduleNode,
+                `Slice "recipes/" cannot import from "pipelines/" via relative import "${moduleNode.text}".`,
               );
             }
           } else {
             for (const imp of importedNames) {
               const targetSegments = [...baseSegments, imp.text];
               const targetSlice = targetSegments[0] ?? '';
-              if (PYTHON_RUNTIME_SLICES.has(targetSlice)) {
+              if (sourceSlice === 'types' && PYTHON_RUNTIME_SLICES.has(targetSlice)) {
                 pushViolation(
                   imp,
                   `Slice "types/" cannot import runtime slice "${targetSlice}" via relative import.`,
+                );
+              } else if (sourceSlice === 'recipes' && targetSlice === 'pipelines') {
+                pushViolation(
+                  imp,
+                  `Slice "recipes/" cannot import from "pipelines/" via relative import.`,
                 );
               }
             }
