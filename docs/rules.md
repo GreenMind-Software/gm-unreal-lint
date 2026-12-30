@@ -41,4 +41,8 @@ All rules default to `error` and can be disabled per repository in `gm-lint.json
 - `python/no-sys-path-mutation` — Bans `sys.path.insert`/`append`.
 - `python/no-hardcoded-paths` — Bans hardcoded machine-specific paths.
 - `python/no-unannotated-bpy-ops` — Requires `# blender-ops: <reason>` on `bpy.ops.*` calls.
+- `python/banned-dirs` — Bans grab-bag directories (`utils`, `helpers`, `misc`, `common`, `shared`) inside configured `python.roots` (enabled when `"python"` is configured in `gm-lint.json`).
+- `python/no-any` — Bans `typing.Any` / `typing_extensions.Any` imports and `Any` type annotations inside configured `python.roots`.
+- `python/import-boundaries` — Enforces Python slice import boundaries: `types/` may never import runtime slices (`core`, `blender`, `unreal`, `imaging`, `recipes`) or `bpy`/`bmesh`/`unreal` outside `if TYPE_CHECKING:`; `core/` may never import `bpy`/`bmesh`/`unreal`; `blender/` may never import `unreal`; `unreal/` may never import `bpy`/`bmesh`.
+- `python/slice-structure` — Whitelists top-level subdirectories inside configured `python.packages` to `allowedPackageDirs` (default: `types`, `core`, `blender`, `unreal`, `imaging`, `recipes`, `tests`).
 - `hygiene/no-bom`, `hygiene/line-endings`, `hygiene/copyright-header`, `hygiene/doc-paths`, `hygiene/no-binary-bloat`.

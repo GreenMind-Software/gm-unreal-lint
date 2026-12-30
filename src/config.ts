@@ -29,6 +29,26 @@ export interface ModuleConfig {
   allowedDomains?: string[];
 }
 
+export interface PythonPackageConfig {
+  /** Python package name (e.g. "gmtools", "gmlayers"). */
+  name: string;
+  /** Path to the package directory relative to repo root (e.g. "tools/gmtools"). */
+  path: string;
+  /** Optional per-package override for allowed top-level subdirectories. */
+  allowedPackageDirs?: string[];
+}
+
+export interface PythonConfig {
+  /** Python root directories relative to repo root (e.g. ["tools", "Tools/Layers"]). Falls back to top-level pythonRoots if omitted. */
+  roots?: string[];
+  /** Python packages to check for slice structure and import boundaries (repo-relative paths or package config objects). */
+  packages?: (string | PythonPackageConfig)[];
+  /** Banned grab-bag directory names inside Python roots (e.g. ["utils", "helpers", "misc", "common", "shared"]). */
+  bannedDirs?: string[];
+  /** Whitelisted top-level subdirectories inside configured Python packages. */
+  allowedPackageDirs?: string[];
+}
+
 export interface GmLintConfig {
   /** Studio / project display name. */
   name: string;
@@ -60,6 +80,8 @@ export interface GmLintConfig {
   sliceRules: SliceRule[];
   /** Python root directories relative to repo root (e.g. ["tools"]). */
   pythonRoots: string[];
+  /** Optional Python architecture & boundary linting configuration. */
+  python?: PythonConfig;
   /** Whether to enforce doc-paths verification on markdown files. */
   checkDocPaths: boolean;
   /** Directories or path prefixes to ignore completely. */
@@ -67,6 +89,18 @@ export interface GmLintConfig {
   /** Rule severity overrides: "error" | "off". */
   rules: Record<string, 'error' | 'off'>;
 }
+
+export const DEFAULT_PYTHON_BANNED_DIRS: string[] = ['utils', 'helpers', 'misc', 'common', 'shared'];
+
+export const DEFAULT_PYTHON_ALLOWED_PACKAGE_DIRS: string[] = [
+  'types',
+  'core',
+  'blender',
+  'unreal',
+  'imaging',
+  'recipes',
+  'tests',
+];
 
 export const DEFAULT_SLICE_RULES: SliceRule[] = [
   {

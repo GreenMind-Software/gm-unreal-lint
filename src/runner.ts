@@ -6,7 +6,7 @@ import { parseCpp, parsePython } from './parser.ts';
 import { checkSliceIncludes, checkWorkspaceArchitecture } from './rules/arch-boundaries.ts';
 import { checkCppComments } from './rules/cpp-comments.ts';
 import { checkBinaryBloat, checkFileHygiene, checkMarkdownDocPaths } from './rules/hygiene.ts';
-import { checkPythonFile } from './rules/python-rules.ts';
+import { checkPythonArchitecture, checkPythonFile } from './rules/python-rules.ts';
 import { checkBuildCs } from './rules/ue-build-cs.ts';
 import { checkUeIncludes } from './rules/ue-includes.ts';
 import { checkAuthoritativeInSource, checkUeMacrosInHeader } from './rules/ue-macros.ts';
@@ -31,6 +31,7 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
   const allDiagnostics: Diagnostic[] = [];
 
   allDiagnostics.push(...checkWorkspaceArchitecture(workspace, config));
+  allDiagnostics.push(...checkPythonArchitecture(workspace, config));
   allDiagnostics.push(...checkBinaryBloat(workspace.allFiles, config));
 
   const checkWithSuppressions = (file: string, content: string, items: Diagnostic[]): void => {
