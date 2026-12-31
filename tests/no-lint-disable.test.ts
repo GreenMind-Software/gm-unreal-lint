@@ -31,6 +31,30 @@ describe('hygiene/no-lint-disable and Target.bBuildEditor guard', () => {
     }
   });
 
+  test('flags NOLINT and clang-format off directives in C++ when banDisableDirectives is true', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gm-lint-nolint-'));
+    try {
+      mkdirSync(join(dir, 'Source', 'Sample', 'Private'), { recursive: true });
+      writeFileSync(
+        join(dir, 'Source', 'Sample', 'Private', 'Sample.cpp'),
+        '// Copyright Test.\n// clang-format off\nint X = 1; // NOLINT\n// NOLINTNEXTLINE\nint Y = 2;\n',
+      );
+      const cfg: GmLintConfig = {
+        ...DEFAULT_CONFIG,
+        copyrightHeader: '// Copyright Test.',
+        banDisableDirectives: true,
+        allowedRootDirs: ['Source'],
+        modules: [{ name: 'Sample', path: 'Source/Sample', kind: 'runtime', requirePublicPrivate: false }],
+        ignore: [],
+      };
+      const diags = await lintWorkspace(dir, cfg);
+      const disableDiags = diags.filter((d) => d.rule === 'hygiene/no-lint-disable');
+      expect(disableDiags.length).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('allows UnrealEd inside if (Target.bBuildEditor) but flags unguarded UnrealEd', () => {
     const mod = { name: 'Sample', path: 'Source/Sample', kind: 'runtime' as const };
     const guarded = `
