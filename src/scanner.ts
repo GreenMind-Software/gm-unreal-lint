@@ -5,6 +5,7 @@ export interface ScannedWorkspace {
   cppHeaders: string[];
   cppSources: string[];
   buildCsFiles: string[];
+  upluginFiles: string[];
   pythonFiles: string[];
   markdownFiles: string[];
   allFiles: string[];
@@ -31,6 +32,7 @@ export function scanWorkspace(repoRoot: string, ignoreList: string[]): ScannedWo
     cppHeaders: [],
     cppSources: [],
     buildCsFiles: [],
+    upluginFiles: [],
     pythonFiles: [],
     markdownFiles: [],
     allFiles: [],
@@ -58,6 +60,8 @@ export function scanWorkspace(repoRoot: string, ignoreList: string[]): ScannedWo
           result.cppSources.push(relPath);
         } else if (relPath.endsWith('.Build.cs')) {
           result.buildCsFiles.push(relPath);
+        } else if (relPath.endsWith('.uplugin')) {
+          result.upluginFiles.push(relPath);
         } else if (relPath.endsWith('.py')) {
           result.pythonFiles.push(relPath);
         } else if (relPath.endsWith('.md') || relPath.endsWith('.mdx')) {

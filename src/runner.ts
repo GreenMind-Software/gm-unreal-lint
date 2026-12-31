@@ -4,13 +4,20 @@ import type { GmLintConfig, ModuleConfig } from './config.ts';
 import { isSuppressed, parseSuppressions, type Diagnostic } from './diagnostics.ts';
 import { parseCpp, parsePython } from './parser.ts';
 import { checkSliceIncludes, checkWorkspaceArchitecture } from './rules/arch-boundaries.ts';
+import { checkCppBoundaries } from './rules/cpp-boundaries.ts';
 import { checkCppComments } from './rules/cpp-comments.ts';
-import { checkBinaryBloat, checkFileHygiene, checkMarkdownDocPaths } from './rules/hygiene.ts';
+import {
+  checkBannedTerms,
+  checkBinaryBloat,
+  checkFileHygiene,
+  checkMarkdownDocPaths,
+} from './rules/hygiene.ts';
 import { checkPythonArchitecture, checkPythonFile } from './rules/python-rules.ts';
 import { checkBuildCs } from './rules/ue-build-cs.ts';
 import { checkUeIncludes } from './rules/ue-includes.ts';
 import { checkAuthoritativeInSource, checkUeMacrosInHeader } from './rules/ue-macros.ts';
 import { checkUeNaming } from './rules/ue-naming.ts';
+import { checkUplugin } from './rules/ue-uplugin.ts';
 import { scanWorkspace } from './scanner.ts';
 
 function findModuleForFile(file: string, modules: ModuleConfig[]): ModuleConfig | undefined {
@@ -53,11 +60,13 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
 
     const fileDiags = [
       ...checkFileHygiene(file, buf, content, config),
+      ...checkBannedTerms(file, content, config),
       ...checkCppComments(file, content, tree, config),
       ...checkUeMacrosInHeader(file, content, config, mod),
       ...checkUeIncludes(file, content, config, mod),
       ...checkUeNaming(file, content, config, mod),
       ...checkSliceIncludes(file, content, config, mod),
+      ...checkCppBoundaries(file, content, tree, config, mod),
     ];
     checkWithSuppressions(file, content, fileDiags);
   }
@@ -71,11 +80,13 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
 
     const fileDiags = [
       ...checkFileHygiene(file, buf, content, config),
+      ...checkBannedTerms(file, content, config),
       ...checkCppComments(file, content, tree, config),
       ...checkAuthoritativeInSource(file, content, config),
       ...checkUeIncludes(file, content, config, mod),
       ...checkUeNaming(file, content, config, mod),
       ...checkSliceIncludes(file, content, config, mod),
+      ...checkCppBoundaries(file, content, tree, config, mod),
     ];
     checkWithSuppressions(file, content, fileDiags);
   }
@@ -89,6 +100,18 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
     const fileDiags = [
       ...checkFileHygiene(file, buf, content, config),
       ...checkBuildCs(file, content, config, mod),
+    ];
+    checkWithSuppressions(file, content, fileDiags);
+  }
+
+  for (const file of workspace.upluginFiles) {
+    const full = join(repoRoot, file);
+    const buf = readFileSync(full);
+    const content = buf.toString('utf8');
+
+    const fileDiags = [
+      ...checkFileHygiene(file, buf, content, config),
+      ...checkUplugin(file, content, config),
     ];
     checkWithSuppressions(file, content, fileDiags);
   }
@@ -113,6 +136,7 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
 
     const fileDiags = [
       ...checkFileHygiene(file, buf, content, config),
+      ...checkBannedTerms(file, content, config),
       ...checkMarkdownDocPaths(repoRoot, file, content, config),
     ];
     checkWithSuppressions(file, content, fileDiags);
