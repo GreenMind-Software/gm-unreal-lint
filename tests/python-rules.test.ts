@@ -837,4 +837,245 @@ describe('Python architecture & boundary rules', () => {
       );
     });
   });
+
+  describe('python/max-file-lines', () => {
+    const MAX_FILE_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        maxFileLines: 5,
+      },
+    };
+
+    it('passes files within maxFileLines and flags files exceeding it under python.roots', async () => {
+      await withTempRepo(
+        {
+          'tools/pkg/core/exact_five.py': 'a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n',
+          'tools/pkg/core/too_long.py': 'a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\n',
+          'outside/also_long.py': 'a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\ng = 7\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, MAX_FILE_CONFIG);
+          const sizeDiags = diags.filter((d) => d.rule === 'python/max-file-lines');
+          expect(sizeDiags.map((d) => d.file)).toEqual(['tools/pkg/core/too_long.py']);
+          expect(sizeDiags[0]?.line).toBe(1);
+          expect(sizeDiags[0]?.message).toContain('6 lines');
+          expect(sizeDiags[0]?.message).toContain('maxFileLines (5)');
+        },
+      );
+    });
+
+    it('is disabled when maxFileLines is omitted or 0', async () => {
+      const DISABLED_CONFIG: GmLintConfig = {
+        ...DEFAULT_CONFIG,
+        python: {
+          roots: ['tools'],
+          maxFileLines: 0,
+        },
+      };
+
+      await withTempRepo(
+        {
+          'tools/pkg/core/long_file.py': 'a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, DISABLED_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/max-file-lines')).toEqual([]);
+        },
+      );
+    });
+  });
+
+  describe('python/max-function-lines', () => {
+    const MAX_FN_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        maxFunctionLines: 4,
+      },
+    };
+
+    it('flags top-level def and async def exceeding maxFunctionLines while allowing short functions and trailing blanks', async () => {
+      await withTempRepo(
+        {
+          'tools/pkg/core/functions.py': [
+            'def ok_func(x: int) -> int:',
+            '    a = x + 1',
+            '    b = a + 1',
+            '    return b',
+            '',
+            '',
+            '',
+            'def too_long_sync(x: int) -> int:',
+            '    a = x + 1',
+            '    b = a + 1',
+            '    c = b + 1',
+            '    return c',
+            '',
+            'async def too_long_async(x: int) -> int:',
+            '    text = """',
+            'col 0 line inside string',
+            '"""',
+            '    return len(text) + x',
+            '',
+            'class Holder:',
+            '    def method_ignored(self, x: int) -> int:',
+            '        a = x + 1',
+            '        b = a + 1',
+            '        c = b + 1',
+            '        d = c + 1',
+            '        return d',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, MAX_FN_CONFIG);
+          const fnDiags = diags.filter((d) => d.rule === 'python/max-function-lines');
+          expect(fnDiags.map((d) => ({ line: d.line, msg: d.message }))).toEqual([
+            {
+              line: 8,
+              msg: 'Top-level function "too_long_sync" spans 5 lines, exceeding maxFunctionLines (4); extract focused helpers.',
+            },
+            {
+              line: 14,
+              msg: 'Top-level function "too_long_async" spans 5 lines, exceeding maxFunctionLines (4); extract focused helpers.',
+            },
+          ]);
+        },
+      );
+    });
+
+    it('is disabled when maxFunctionLines is omitted or 0', async () => {
+      const DISABLED_CONFIG: GmLintConfig = {
+        ...DEFAULT_CONFIG,
+        python: {
+          roots: ['tools'],
+          maxFunctionLines: 0,
+        },
+      };
+
+      await withTempRepo(
+        {
+          'tools/pkg/core/long_fn.py': [
+            'def big() -> int:',
+            '    a = 1',
+            '    b = 2',
+            '    c = 3',
+            '    d = 4',
+            '    return a + b + c + d',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, DISABLED_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/max-function-lines')).toEqual([]);
+        },
+      );
+    });
+  });
+
+  describe('python/no-top-level-pipeline-exec', () => {
+    const EXEC_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        banTopLevelPipelineExec: true,
+      },
+    };
+
+    it('passes clean pipelines, __init__.py, TYPE_CHECKING, and __main__ blocks, and flags top-level control flow and standalone calls', async () => {
+      await withTempRepo(
+        {
+          'tools/pkg/pipelines/__init__.py': 'print("init")\n',
+          'tools/pkg/pipelines/clean_pipeline.py': [
+            '"""Clean pipeline module."""',
+            '',
+            'from typing import TYPE_CHECKING',
+            '',
+            'if TYPE_CHECKING:',
+            '    from pathlib import Path',
+            '',
+            'DEFAULT_NAME = "demo"',
+            'CONFIG = dict(name=DEFAULT_NAME)',
+            '',
+            'class Runner:',
+            '    pass',
+            '',
+            'def main() -> None:',
+            '    for i in range(3):',
+            '        print(i)',
+            '',
+            'if __name__ == "__main__":',
+            '    for item in [1, 2]:',
+            '        print(item)',
+            '    main()',
+            '',
+          ].join('\n'),
+          'tools/pkg/pipelines/bad_pipeline.py': [
+            '"""Pipeline with top-level side effects."""',
+            '',
+            'from pathlib import Path',
+            '',
+            'ITEMS = [1, 2, 3]',
+            '',
+            'for item in ITEMS:',
+            '    print(item)',
+            '',
+            'while False:',
+            '    pass',
+            '',
+            'with open("out.txt", "w", encoding="utf-8") as f:',
+            '    f.write("hi")',
+            '',
+            'try:',
+            '    x = 1',
+            'except ValueError:',
+            '    x = 0',
+            '',
+            'print("top-level call")',
+            '',
+            '# gm-lint-disable-next-line python/no-top-level-pipeline-exec',
+            'print("suppressed call")',
+            '',
+          ].join('\n'),
+          'tools/pkg/core/not_a_pipeline.py': [
+            'for item in [1, 2]:',
+            '    print(item)',
+            'print("allowed outside pipelines/")',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, EXEC_CONFIG);
+          const execDiags = diags.filter((d) => d.rule === 'python/no-top-level-pipeline-exec');
+          expect(execDiags.map((d) => ({ file: d.file, line: d.line }))).toEqual([
+            { file: 'tools/pkg/pipelines/bad_pipeline.py', line: 7 },
+            { file: 'tools/pkg/pipelines/bad_pipeline.py', line: 10 },
+            { file: 'tools/pkg/pipelines/bad_pipeline.py', line: 13 },
+            { file: 'tools/pkg/pipelines/bad_pipeline.py', line: 16 },
+            { file: 'tools/pkg/pipelines/bad_pipeline.py', line: 21 },
+          ]);
+        },
+      );
+    });
+
+    it('is disabled by default when banTopLevelPipelineExec is omitted or false', async () => {
+      const DEFAULT_PY_CONFIG: GmLintConfig = {
+        ...DEFAULT_CONFIG,
+        python: {
+          roots: ['tools'],
+        },
+      };
+
+      await withTempRepo(
+        {
+          'tools/pkg/pipelines/script.py': 'print("run")\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, DEFAULT_PY_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/no-top-level-pipeline-exec')).toEqual([]);
+        },
+      );
+    });
+  });
 });
