@@ -51,6 +51,7 @@ const ALL_RULES: { id: string; description: string }[] = [
   { id: 'python/require-blender-ops-reason', description: 'Require # blender-ops: <reason> on bpy.ops.* calls under python.roots' },
   { id: 'python/no-unannotated-bpy-ops', description: 'Require # blender-ops: justification on bpy.ops.* calls' },
   { id: 'python/pipeline-entrypoint', description: 'Require if __name__ == "__main__": in non-__init__.py files inside pipelines/' },
+  { id: 'python/recipe-contract', description: 'Require non-private modules inside recipes/ to export a module-level RECIPE instance' },
   { id: 'python/no-binary-artifacts', description: 'Disallow image/log artifacts in Python toolsRoot/roots and .npy outside data/' },
   { id: 'python/banned-dirs', description: 'Disallow utils/, helpers/, misc/, common/, shared/, lib/ directories in Python roots' },
   { id: 'python/no-any', description: 'Disallow typing.Any imports and Any type annotations in Python roots' },

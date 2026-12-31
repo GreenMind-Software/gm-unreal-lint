@@ -723,6 +723,79 @@ describe('Python architecture & boundary rules', () => {
     });
   });
 
+  describe('python/recipe-contract', () => {
+    const RECIPE_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        enforceRecipeContract: true,
+        recipeContractExclude: ['shell_styles.py', '*_table.py', 'tools/levels/recipes/custom_opt_out.py'],
+      },
+    };
+
+    it('passes recipes exporting module-level RECIPE, skips __init__.py/private helpers/excludes, and flags missing RECIPE', async () => {
+      await withTempRepo(
+        {
+          'tools/levels/recipes/__init__.py': '',
+          'tools/levels/recipes/_helpers.py': 'HELPER = 1\n',
+          'tools/levels/recipes/shell_styles.py': 'STYLES = {}\n',
+          'tools/levels/recipes/color_table.py': 'COLORS = {}\n',
+          'tools/levels/recipes/custom_opt_out.py': 'DATA = {}\n',
+          'tools/levels/recipes/good_untyped.py': 'RECIPE = {"name": "a"}\n',
+          'tools/levels/recipes/spots/good_typed.py': [
+            'from dataclasses import dataclass',
+            '',
+            '@dataclass',
+            'class SpotRecipe:',
+            '    name: str',
+            '',
+            'RECIPE: SpotRecipe = SpotRecipe(name="airlock")',
+            '',
+          ].join('\n'),
+          'tools/levels/recipes/bad_missing.py': 'DATA = {"name": "missing"}\n',
+          'tools/levels/recipes/bad_indented.py': [
+            'def build() -> dict[str, str]:',
+            '    RECIPE = {"name": "local"}',
+            '    return RECIPE',
+            '',
+          ].join('\n'),
+          'tools/levels/core/not_a_recipe.py': 'VALUE = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, RECIPE_CONFIG);
+          const recipeDiags = diags.filter((d) => d.rule === 'python/recipe-contract');
+          expect(recipeDiags.map((d) => d.file).sort()).toEqual([
+            'tools/levels/recipes/bad_indented.py',
+            'tools/levels/recipes/bad_missing.py',
+          ]);
+          for (const d of recipeDiags) {
+            expect(d.message).toBe('Recipe module must export a typed module-level RECIPE instance.');
+          }
+        },
+      );
+    });
+
+    it('is disabled by default when enforceRecipeContract is omitted or false', async () => {
+      const DEFAULT_PY_CONFIG: GmLintConfig = {
+        ...DEFAULT_CONFIG,
+        python: {
+          roots: ['tools'],
+        },
+      };
+
+      await withTempRepo(
+        {
+          'tools/levels/recipes/no_recipe.py': 'DATA = 1\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, DEFAULT_PY_CONFIG);
+          const recipeDiags = diags.filter((d) => d.rule === 'python/recipe-contract');
+          expect(recipeDiags).toEqual([]);
+        },
+      );
+    });
+  });
+
   describe('python/no-binary-artifacts', () => {
     const ARTIFACT_CONFIG: GmLintConfig = {
       ...DEFAULT_CONFIG,

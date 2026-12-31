@@ -52,6 +52,7 @@ All rules default to `error` and can be disabled per repository in `gm-lint.json
 - `python/require-blender-ops-reason` — When `python.requireBlenderOpsReason: true`, requires `# blender-ops: <reason>` on the same or immediately preceding line for all `bpy.ops.*` calls under `python.roots`.
 - `python/no-unannotated-bpy-ops` — Legacy rule requiring `# blender-ops: <reason>` on `bpy.ops.*` calls when `python.requireBlenderOpsReason` is not set.
 - `python/pipeline-entrypoint` — When `python.requirePipelineEntrypoint: true`, requires `if __name__ == "__main__":` in non-`__init__.py` files inside `pipelines/` directories.
+- `python/recipe-contract` — When `python.enforceRecipeContract: true`, requires every non-private `.py` module inside a `recipes/` directory (skipping `__init__.py`, `_*` helpers, and patterns in `python.recipeContractExclude`) to export a typed module-level `RECIPE` assignment (`RECIPE = ...` or `RECIPE: T = ...`).
 - `python/no-binary-artifacts` — When `python.banBinaryArtifacts: true`, bans `.png`, `.jpg`, `.jpeg`, `.webp`, `.tga`, `.psd`, `.log` anywhere inside `python.toolsRoot`/`python.roots`, and `.npy` outside `data/`.
 - `python/banned-dirs` — Bans grab-bag directories (`utils`, `helpers`, `misc`, `common`, `shared`, `lib`) inside configured `python.roots` (enabled when `"python"` is configured in `gm-lint.json`).
 - `python/no-any` — Bans `typing.Any` / `typing_extensions.Any` imports and `Any` type annotations inside configured `python.roots`.
