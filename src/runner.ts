@@ -157,7 +157,11 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
       ...checkFileHygiene(file, buf, content, config),
       ...checkPythonFile(file, content, tree, config),
     ];
-    checkWithSuppressions(file, content, fileDiags);
+    if (config.python?.banInlineDisables) {
+      allDiagnostics.push(...fileDiags);
+    } else {
+      checkWithSuppressions(file, content, fileDiags);
+    }
   }
 
   for (const file of workspace.markdownFiles) {

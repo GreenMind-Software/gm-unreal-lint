@@ -60,6 +60,7 @@ const ALL_RULES: { id: string; description: string }[] = [
   { id: 'python/max-file-lines', description: 'Limit Python file line count under python.roots via python.maxFileLines' },
   { id: 'python/max-function-lines', description: 'Limit top-level Python function body line span under python.roots via python.maxFunctionLines' },
   { id: 'python/no-top-level-pipeline-exec', description: 'Disallow top-level control flow and standalone calls outside __main__ in pipelines/' },
+  { id: 'python/no-inline-disable', description: 'Disallow inline lint/type-checker/formatter disable comments in Python files' },
   { id: 'hygiene/no-bom', description: 'Disallow UTF-8 BOM in source and doc files' },
   { id: 'hygiene/line-endings', description: 'Enforce LF line endings in source and doc files' },
   { id: 'hygiene/copyright-header', description: 'Enforce standardized line-1 copyright header in C++/.cs files' },
