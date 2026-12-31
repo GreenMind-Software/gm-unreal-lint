@@ -26,6 +26,7 @@ const GLOBALS_INJECTION_RE =
 const BLENDER_OPS_REASON_RE = /#\s*blender-ops:\s*\S+/;
 const MAIN_ENTRYPOINT_RE =
   /^\s*if\s+(?:__name__\s*==\s*["']__main__["']|["']__main__["']\s*==\s*__name__)\s*:/m;
+const RECIPE_ASSIGNMENT_RE = /^RECIPE\s*(?::[^=\r\n]+)?=(?!=)/m;
 
 const PYTHON_RUNTIME_SLICES = new Set([
   'core',
@@ -69,12 +70,28 @@ interface ResolvedPythonSettings {
   banHardcodedPaths: boolean;
   requireBlenderOpsReason: boolean;
   requirePipelineEntrypoint: boolean;
+  enforceRecipeContract: boolean;
+  recipeContractExclude: string[];
   banBinaryArtifacts: boolean;
 }
 
 function normalizeRelPath(p: string): string {
   const clean = p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
   return clean === '.' ? '' : clean;
+}
+
+function matchesGlob(value: string, pattern: string): boolean {
+  if (pattern === '*') return true;
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  return new RegExp(`^${escaped}$`).test(value);
+}
+
+function isRecipeExcluded(file: string, baseName: string, excludes: string[]): boolean {
+  return excludes.some((pat) => {
+    const clean = normalizeRelPath(pat);
+    if (!clean) return false;
+    return clean.includes('/') ? matchesGlob(file, clean) : matchesGlob(baseName, clean);
+  });
 }
 
 function getRelativeToRoot(file: string, root: string): string | null {
@@ -157,6 +174,8 @@ function resolvePythonSettings(config: GmLintConfig): ResolvedPythonSettings | n
     banHardcodedPaths: config.python.banHardcodedPaths ?? true,
     requireBlenderOpsReason: config.python.requireBlenderOpsReason ?? false,
     requirePipelineEntrypoint: config.python.requirePipelineEntrypoint ?? false,
+    enforceRecipeContract: config.python.enforceRecipeContract ?? false,
+    recipeContractExclude: config.python.recipeContractExclude ?? [],
     banBinaryArtifacts: config.python.banBinaryArtifacts ?? false,
   };
 }
@@ -1093,6 +1112,24 @@ export function checkPythonFile(
         column: 1,
         rule: 'python/pipeline-entrypoint',
         message: `Pipeline module "${file}" must define an \`if __name__ == "__main__":\` entrypoint.`,
+      });
+    }
+
+    if (
+      pySettings.enforceRecipeContract &&
+      inPyRoots &&
+      isRuleEnabled(config, 'python/recipe-contract') &&
+      !baseName.startsWith('_') &&
+      file.split('/').slice(0, -1).includes('recipes') &&
+      !isRecipeExcluded(file, baseName, pySettings.recipeContractExclude) &&
+      !RECIPE_ASSIGNMENT_RE.test(content)
+    ) {
+      diagnostics.push({
+        file,
+        line: 1,
+        column: 1,
+        rule: 'python/recipe-contract',
+        message: 'Recipe module must export a typed module-level RECIPE instance.',
       });
     }
   }

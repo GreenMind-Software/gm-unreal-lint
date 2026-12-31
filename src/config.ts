@@ -133,6 +133,10 @@ export interface PythonConfig {
   requireBlenderOpsReason?: boolean;
   /** Require `if __name__ == "__main__":` entrypoint in non-__init__.py files inside pipelines/ directories. */
   requirePipelineEntrypoint?: boolean;
+  /** Require non-private `.py` modules inside `recipes/` directories to export a module-level `RECIPE` assignment. */
+  enforceRecipeContract?: boolean;
+  /** Optional filename/glob or repo-relative path patterns excluded from `python/recipe-contract` (e.g. `["shell_styles.py", "*_styles.py"]`). */
+  recipeContractExclude?: string[];
   /** Ban image/log artifacts inside toolsRoot/roots and .npy files outside data/. */
   banBinaryArtifacts?: boolean;
 }
