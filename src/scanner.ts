@@ -12,6 +12,19 @@ export interface ScannedWorkspace {
   rootEntries: { name: string; isDir: boolean }[];
 }
 
+const BUILTIN_SKIP_DIRS = new Set([
+  '.git',
+  '.gm-unreal-lint',
+  '.venv',
+  '.ruff_cache',
+  '__pycache__',
+  'node_modules',
+  'Binaries',
+  'Intermediate',
+  'Saved',
+  'DerivedDataCache',
+]);
+
 function isIgnored(relPath: string, ignoreList: string[]): boolean {
   const normalized = relPath.replace(/\\/g, '/');
   for (const pattern of ignoreList) {
@@ -40,12 +53,13 @@ export function scanWorkspace(repoRoot: string, ignoreList: string[]): ScannedWo
   };
 
   for (const entry of readdirSync(repoRoot, { withFileTypes: true })) {
-    if (entry.name === '.git' || entry.name === '.gm-unreal-lint') continue;
+    if (BUILTIN_SKIP_DIRS.has(entry.name)) continue;
     result.rootEntries.push({ name: entry.name, isDir: entry.isDirectory() });
   }
 
   function walk(dir: string): void {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && BUILTIN_SKIP_DIRS.has(entry.name)) continue;
       const fullPath = join(dir, entry.name);
       const relPath = relative(repoRoot, fullPath).replace(/\\/g, '/');
       if (isIgnored(relPath, ignoreList)) continue;

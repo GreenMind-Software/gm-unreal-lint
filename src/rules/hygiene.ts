@@ -91,6 +91,9 @@ export function checkBinaryBloat(allFiles: string[], config: GmLintConfig): Diag
 
   for (const file of allFiles) {
     if (BANNED_BINARY_EXTENSIONS.some((ext) => file.endsWith(ext))) {
+      if (file.endsWith('.npy') && file.split('/').includes('data')) {
+        continue;
+      }
       diagnostics.push({
         file,
         line: 1,

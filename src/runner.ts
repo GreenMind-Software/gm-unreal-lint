@@ -41,8 +41,28 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
   allDiagnostics.push(...checkPythonArchitecture(workspace, config));
   allDiagnostics.push(...checkBinaryBloat(workspace.allFiles, config));
 
+  const DISABLE_DIRECTIVE_RE = /gm-lint-disable(?:-next-line)?/;
+
   const checkWithSuppressions = (file: string, content: string, items: Diagnostic[]): void => {
+    if (config.banDisableDirectives) {
+      const lines = content.split(/\r?\n/);
+      for (let idx = 0; idx < lines.length; idx++) {
+        if (DISABLE_DIRECTIVE_RE.test(lines[idx] ?? '')) {
+          allDiagnostics.push({
+            file,
+            line: idx + 1,
+            column: 1,
+            rule: 'hygiene/no-lint-disable',
+            message: 'Inline gm-lint-disable directives are banned; fix the underlying lint violation.',
+          });
+        }
+      }
+    }
     if (items.length === 0) return;
+    if (config.banDisableDirectives) {
+      allDiagnostics.push(...items);
+      return;
+    }
     const suppressions = parseSuppressions(content);
     for (const d of items) {
       if (!isSuppressed(suppressions, d.rule, d.line)) {

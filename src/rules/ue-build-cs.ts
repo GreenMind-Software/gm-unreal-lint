@@ -13,10 +13,34 @@ function matchesGlob(value: string, pattern: string): boolean {
   return new RegExp(`^${escaped}$`).test(value);
 }
 
+function isInsideBuildEditorGuard(content: string, offset: number): boolean {
+  const before = content.slice(0, offset);
+  const guardRe = /if\s*\(\s*Target\.bBuildEditor\s*\)/g;
+  let lastGuardIdx = -1;
+  for (const m of before.matchAll(guardRe)) {
+    lastGuardIdx = m.index ?? -1;
+  }
+  if (lastGuardIdx === -1) return false;
+  let depth = 0;
+  let sawBrace = false;
+  for (let i = lastGuardIdx; i < before.length; i++) {
+    const ch = before[i];
+    if (ch === '{') {
+      depth++;
+      sawBrace = true;
+    } else if (ch === '}') {
+      depth--;
+      if (sawBrace && depth <= 0) return false;
+    }
+  }
+  return sawBrace && depth > 0;
+}
+
 interface FoundDep {
   kind: string;
   dep: string;
   line: number;
+  guardedByBuildEditor: boolean;
 }
 
 function collectBuildCsDeps(content: string): FoundDep[] {
@@ -32,7 +56,7 @@ function collectBuildCsDeps(content: string): FoundDep[] {
       if (!dep) continue;
       const offset = baseOffset + (strMatch.index ?? 0);
       const line = content.slice(0, offset).split(/\r?\n/).length;
-      deps.push({ kind, dep, line });
+      deps.push({ kind, dep, line, guardedByBuildEditor: isInsideBuildEditorGuard(content, offset) });
     }
   }
 
@@ -42,7 +66,7 @@ function collectBuildCsDeps(content: string): FoundDep[] {
     if (!dep) continue;
     const offset = match.index ?? 0;
     const line = content.slice(0, offset).split(/\r?\n/).length;
-    deps.push({ kind, dep, line });
+    deps.push({ kind, dep, line, guardedByBuildEditor: isInsideBuildEditorGuard(content, offset) });
   }
 
   deps.sort((a, b) => a.line - b.line);
@@ -60,7 +84,7 @@ export function checkBuildCs(
   const seenPrivate = new Set<string>();
   const seenDynamic = new Set<string>();
 
-  for (const { kind, dep, line } of collectBuildCsDeps(content)) {
+  for (const { kind, dep, line, guardedByBuildEditor } of collectBuildCsDeps(content)) {
     if (isRuleEnabled(config, 'ue/build-cs-duplicate-dep')) {
       const targetSet =
         kind === 'PublicDependencyModuleNames'
@@ -83,14 +107,15 @@ export function checkBuildCs(
     if (
       mod?.kind === 'runtime' &&
       isRuleEnabled(config, 'ue/build-cs-no-editor-dep-in-runtime') &&
-      dep === 'UnrealEd'
+      dep === 'UnrealEd' &&
+      !guardedByBuildEditor
     ) {
       diagnostics.push({
         file,
         line,
         column: 1,
         rule: 'ue/build-cs-no-editor-dep-in-runtime',
-        message: `Runtime module "${mod.name}" must not depend on "UnrealEd"; move editor code to an Editor module.`,
+        message: `Runtime module "${mod.name}" must not depend on "UnrealEd" outside if (Target.bBuildEditor); move editor code to an Editor module.`,
       });
     }
 

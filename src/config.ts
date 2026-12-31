@@ -182,6 +182,8 @@ export interface GmLintConfig {
   bannedTerms?: BannedTermRule[];
   /** Whether to enforce doc-paths verification on markdown files. */
   checkDocPaths: boolean;
+  /** When true, disallow inline gm-lint-disable directives in all scanned files. */
+  banDisableDirectives?: boolean;
   /** Directories or path prefixes to ignore completely. */
   ignore: string[];
   /** Rule severity overrides: "error" | "off". */
