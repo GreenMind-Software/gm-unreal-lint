@@ -26,6 +26,7 @@ const GLOBALS_INJECTION_RE =
 const BLENDER_OPS_REASON_RE = /#\s*blender-ops:\s*\S+/;
 const MAIN_ENTRYPOINT_RE =
   /^\s*if\s+(?:__name__\s*==\s*["']__main__["']|["']__main__["']\s*==\s*__name__)\s*:/m;
+const MAIN_COND_RE = /^(?:__name__\s*==\s*["']__main__["']|["']__main__["']\s*==\s*__name__)$/;
 const RECIPE_ASSIGNMENT_RE = /^RECIPE\s*(?::[^=\r\n]+)?=(?!=)/m;
 
 const PYTHON_RUNTIME_SLICES = new Set([
@@ -73,6 +74,9 @@ interface ResolvedPythonSettings {
   enforceRecipeContract: boolean;
   recipeContractExclude: string[];
   banBinaryArtifacts: boolean;
+  maxFileLines: number | null;
+  maxFunctionLines: number | null;
+  banTopLevelPipelineExec: boolean;
 }
 
 function normalizeRelPath(p: string): string {
@@ -177,6 +181,15 @@ function resolvePythonSettings(config: GmLintConfig): ResolvedPythonSettings | n
     enforceRecipeContract: config.python.enforceRecipeContract ?? false,
     recipeContractExclude: config.python.recipeContractExclude ?? [],
     banBinaryArtifacts: config.python.banBinaryArtifacts ?? false,
+    maxFileLines:
+      typeof config.python.maxFileLines === 'number' && config.python.maxFileLines > 0
+        ? config.python.maxFileLines
+        : null,
+    maxFunctionLines:
+      typeof config.python.maxFunctionLines === 'number' && config.python.maxFunctionLines > 0
+        ? config.python.maxFunctionLines
+        : null,
+    banTopLevelPipelineExec: config.python.banTopLevelPipelineExec ?? false,
   };
 }
 
@@ -675,6 +688,186 @@ function checkPythonImportBoundaries(
   return diagnostics;
 }
 
+function checkPythonMaxFileLines(
+  file: string,
+  content: string,
+  lines: string[],
+  config: GmLintConfig,
+  settings: ResolvedPythonSettings,
+): Diagnostic[] {
+  if (
+    settings.maxFileLines === null ||
+    !isRuleEnabled(config, 'python/max-file-lines') ||
+    !isFileUnderRoots(file, settings.roots)
+  ) {
+    return [];
+  }
+
+  const lineCount =
+    content.length === 0 ? 0 : content.endsWith('\n') ? lines.length - 1 : lines.length;
+  if (lineCount <= settings.maxFileLines) {
+    return [];
+  }
+
+  return [
+    {
+      file,
+      line: 1,
+      column: 1,
+      rule: 'python/max-file-lines',
+      message: `Python file "${file}" has ${lineCount} lines, exceeding maxFileLines (${settings.maxFileLines}); split into focused modules.`,
+    },
+  ];
+}
+
+function checkPythonMaxFunctionLines(
+  file: string,
+  tree: SyntaxTree,
+  config: GmLintConfig,
+  settings: ResolvedPythonSettings,
+): Diagnostic[] {
+  if (
+    settings.maxFunctionLines === null ||
+    !isRuleEnabled(config, 'python/max-function-lines') ||
+    !isFileUnderRoots(file, settings.roots)
+  ) {
+    return [];
+  }
+
+  const diagnostics: Diagnostic[] = [];
+  const root = tree.rootNode;
+
+  for (let i = 0; i < root.childCount; i++) {
+    const child = root.child(i);
+    if (!child) continue;
+
+    let fnNode: SyntaxNode | null = null;
+    if (child.type === 'function_definition') {
+      fnNode = child;
+    } else if (child.type === 'decorated_definition') {
+      const defNode = child.childForFieldName('definition');
+      if (defNode?.type === 'function_definition') {
+        fnNode = defNode;
+      }
+    }
+
+    if (!fnNode) continue;
+
+    const startRow = fnNode.startPosition.row;
+    const rawEndRow = fnNode.endPosition.row;
+    const endRow =
+      fnNode.endPosition.column === 0 && rawEndRow > startRow ? rawEndRow - 1 : rawEndRow;
+    const span = endRow - startRow + 1;
+
+    if (span > settings.maxFunctionLines) {
+      const fnName = fnNode.childForFieldName('name')?.text ?? '<anonymous>';
+      diagnostics.push({
+        file,
+        line: startRow + 1,
+        column: fnNode.startPosition.column + 1,
+        rule: 'python/max-function-lines',
+        message: `Top-level function "${fnName}" spans ${span} lines, exceeding maxFunctionLines (${settings.maxFunctionLines}); extract focused helpers.`,
+      });
+    }
+  }
+
+  return diagnostics;
+}
+
+const TOP_LEVEL_CONTROL_FLOW_LABELS: Record<string, string> = {
+  for_statement: 'for',
+  while_statement: 'while',
+  with_statement: 'with',
+  try_statement: 'try',
+};
+
+function checkTopLevelPipelineExec(
+  file: string,
+  baseName: string,
+  tree: SyntaxTree,
+  config: GmLintConfig,
+  settings: ResolvedPythonSettings,
+): Diagnostic[] {
+  if (
+    !settings.banTopLevelPipelineExec ||
+    !isRuleEnabled(config, 'python/no-top-level-pipeline-exec') ||
+    !isFileUnderRoots(file, settings.roots) ||
+    baseName === '__init__.py' ||
+    !file.split('/').slice(0, -1).includes('pipelines')
+  ) {
+    return [];
+  }
+
+  const diagnostics: Diagnostic[] = [];
+
+  function inspectStatements(container: SyntaxNode): void {
+    for (let i = 0; i < container.childCount; i++) {
+      const stmt = container.child(i);
+      if (!stmt) continue;
+
+      const controlLabel = TOP_LEVEL_CONTROL_FLOW_LABELS[stmt.type];
+      if (controlLabel) {
+        diagnostics.push({
+          file,
+          line: stmt.startPosition.row + 1,
+          column: stmt.startPosition.column + 1,
+          rule: 'python/no-top-level-pipeline-exec',
+          message: `Top-level "${controlLabel}" control flow is disallowed in pipeline modules; move execution inside a function called from \`if __name__ == "__main__":\`.`,
+        });
+        continue;
+      }
+
+      if (stmt.type === 'expression_statement') {
+        for (let j = 0; j < stmt.childCount; j++) {
+          const expr = stmt.child(j);
+          if (!expr) continue;
+          if (expr.type === 'call' || expr.type === 'await') {
+            diagnostics.push({
+              file,
+              line: expr.startPosition.row + 1,
+              column: expr.startPosition.column + 1,
+              rule: 'python/no-top-level-pipeline-exec',
+              message:
+                'Top-level standalone function call is disallowed in pipeline modules; move execution inside a function called from `if __name__ == "__main__":`.',
+            });
+          }
+        }
+        continue;
+      }
+
+      if (stmt.type === 'if_statement') {
+        const cond = stmt.childForFieldName('condition');
+        if (cond) {
+          const condText = cond.text.trim();
+          if (
+            MAIN_COND_RE.test(condText) ||
+            condText === 'TYPE_CHECKING' ||
+            condText === 'typing.TYPE_CHECKING'
+          ) {
+            continue;
+          }
+        }
+
+        for (let j = 0; j < stmt.childCount; j++) {
+          const branch = stmt.child(j);
+          if (!branch) continue;
+          if (branch.type === 'block') {
+            inspectStatements(branch);
+          } else if (branch.type === 'elif_clause' || branch.type === 'else_clause') {
+            const consequence = branch.childForFieldName('consequence') ?? branch.childForFieldName('body');
+            if (consequence) {
+              inspectStatements(consequence);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  inspectStatements(tree.rootNode);
+  return diagnostics;
+}
+
 export function checkPythonArchitecture(
   workspace: ScannedWorkspace,
   config: GmLintConfig,
@@ -1097,6 +1290,9 @@ export function checkPythonFile(
     diagnostics.push(...checkPythonNoAny(file, tree, config, pySettings));
     diagnostics.push(...checkPythonImportBoundaries(file, tree, config, pySettings));
     diagnostics.push(...checkDirectEngineBoilerplate(file, tree, config, pySettings));
+    diagnostics.push(...checkPythonMaxFileLines(file, content, lines, config, pySettings));
+    diagnostics.push(...checkPythonMaxFunctionLines(file, tree, config, pySettings));
+    diagnostics.push(...checkTopLevelPipelineExec(file, baseName, tree, config, pySettings));
 
     if (
       pySettings.requirePipelineEntrypoint &&

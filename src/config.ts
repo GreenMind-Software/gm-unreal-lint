@@ -139,6 +139,12 @@ export interface PythonConfig {
   recipeContractExclude?: string[];
   /** Ban image/log artifacts inside toolsRoot/roots and .npy files outside data/. */
   banBinaryArtifacts?: boolean;
+  /** Maximum allowed line count per Python file under python.roots (0 or omitted disables). */
+  maxFileLines?: number;
+  /** Maximum allowed line span per top-level Python function under python.roots (0 or omitted disables). */
+  maxFunctionLines?: number;
+  /** Ban top-level control flow (for/while/with/try) and standalone calls outside `if __name__ == "__main__":` in pipelines/ modules. */
+  banTopLevelPipelineExec?: boolean;
 }
 
 export interface GmLintConfig {
