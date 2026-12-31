@@ -27,6 +27,76 @@ export interface ModuleConfig {
   prefixExemptHeaders?: string[];
   /** Allowed top-level domain folders inside Public/<Module>/ and Private/. Empty means any valid PascalCase domain. */
   allowedDomains?: string[];
+  /** Module dependency names/patterns disallowed in this module's *.Build.cs (e.g. ["HTTP", "WebSockets", "RedpointEOS*"]). */
+  bannedDeps?: string[];
+  /** External #include patterns disallowed in this module (supports * wildcards). */
+  bannedIncludes?: BannedIncludeRule[];
+}
+
+export interface BannedIncludeRule {
+  /** Include path pattern with optional * wildcards (e.g. "Http.h", "GmPlatform/*"). */
+  pattern: string;
+  /** Optional explanation shown in diagnostics. */
+  reason?: string;
+  /** Domain folders inside the module allowed to use this include. */
+  allowInDomains?: string[];
+  /** File path patterns (relative to repo root) allowed to use this include. */
+  allowInFiles?: string[];
+}
+
+export interface BannedBaseClassRule {
+  /** Raw base class name disallowed from direct inheritance (e.g. "AAIController", "UUserWidget"). */
+  base: string;
+  /** Recommended abstraction to inherit instead (e.g. "AGmAiControllerBase"). */
+  replacement: string;
+  /** Domain folders allowed to inherit directly from this base. */
+  allowInDomains?: string[];
+  /** File path patterns allowed to inherit directly from this base. */
+  allowInFiles?: string[];
+  /** Specific derived class names allowed to inherit directly from this base. */
+  allowClasses?: string[];
+}
+
+export interface BannedApiRule {
+  /** Qualified or unqualified C++ symbol banned in source/headers (e.g. "FHttpModule::Get"). */
+  symbol: string;
+  /** Recommended replacement API or module. */
+  replacement?: string;
+  /** Domain folders allowed to call this API. */
+  allowInDomains?: string[];
+  /** File path patterns allowed to call this API. */
+  allowInFiles?: string[];
+}
+
+export interface CppBoundaryConfig {
+  /** External #include patterns banned across all non-test modules. */
+  bannedIncludes?: BannedIncludeRule[];
+  /** Raw base classes banned from direct inheritance across non-test modules. */
+  bannedBaseClasses?: BannedBaseClassRule[];
+  /** C++ API symbols banned across non-test modules. */
+  bannedApis?: BannedApiRule[];
+}
+
+export interface UpluginConfig {
+  /** Plugin name patterns disallowed in *.uplugin Plugins array. */
+  bannedPlugins?: string[];
+  /** If non-empty, every non-optional plugin in *.uplugin Plugins array must match one of these patterns. */
+  allowedPlugins?: string[];
+  /** Plugin name patterns that must declare "Optional": true when present in *.uplugin. */
+  optionalPlugins?: string[];
+  /** When true, verify each *.uplugin module Type matches its configured ModuleConfig.kind. */
+  checkModuleKinds?: boolean;
+}
+
+export interface BannedTermRule {
+  /** Substring term disallowed in source/doc files (e.g. internal project or game names). */
+  term: string;
+  /** Match case-insensitively (defaults to true). */
+  caseInsensitive?: boolean;
+  /** Optional explanation shown in diagnostics. */
+  reason?: string;
+  /** File path patterns exempt from this term check. */
+  allowInFiles?: string[];
 }
 
 export interface PythonPackageConfig {
@@ -100,6 +170,12 @@ export interface GmLintConfig {
   pythonRoots: string[];
   /** Optional Python architecture & boundary linting configuration. */
   python?: PythonConfig;
+  /** Optional C++ cross-module include, base-class, and API boundary rules. */
+  cppBoundaries?: CppBoundaryConfig;
+  /** Optional .uplugin dependency and module-kind boundary rules. */
+  uplugin?: UpluginConfig;
+  /** Optional banned terms (e.g. internal project/game names in public-facing plugins). */
+  bannedTerms?: BannedTermRule[];
   /** Whether to enforce doc-paths verification on markdown files. */
   checkDocPaths: boolean;
   /** Directories or path prefixes to ignore completely. */

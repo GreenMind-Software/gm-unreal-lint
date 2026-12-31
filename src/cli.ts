@@ -26,6 +26,8 @@ const ALL_RULES: { id: string; description: string }[] = [
   { id: 'ue/no-anon-namespace-header', description: 'Disallow anonymous namespaces in header files' },
   { id: 'ue/build-cs-duplicate-dep', description: 'Disallow duplicate module dependencies in *.Build.cs' },
   { id: 'ue/build-cs-no-editor-dep-in-runtime', description: 'Disallow UnrealEd dependencies in runtime modules' },
+  { id: 'ue/build-cs-module-boundaries', description: 'Enforce per-module bannedDeps in *.Build.cs' },
+  { id: 'ue/uplugin-boundaries', description: 'Enforce plugin dependency and module kind boundaries in *.uplugin' },
   { id: 'naming/ue-type-prefix', description: 'Enforce U/A/I, F, E type prefixes and b prefix on bool UPROPERTYs' },
   { id: 'naming/module-prefix', description: 'Enforce configured module prefix on public headers' },
   { id: 'naming/pascal-case-acronyms', description: 'Enforce PascalCase acronyms (Ai, Ui, Eos, Eqs) in paths' },
@@ -35,6 +37,9 @@ const ALL_RULES: { id: string; description: string }[] = [
   { id: 'arch/module-structure', description: 'Enforce Public/<Module>/ + Private/ layout and dedicated *Tests modules' },
   { id: 'arch/no-grab-bag-dirs', description: 'Disallow Utils/, Helpers/, Misc/, Shared/ grab-bag directories' },
   { id: 'arch/slice-boundaries', description: 'Enforce Types -> Domain -> Ui include boundaries' },
+  { id: 'arch/external-include-boundaries', description: 'Enforce cross-module and external #include boundaries' },
+  { id: 'arch/banned-base-classes', description: 'Disallow direct inheritance from configured raw base classes' },
+  { id: 'arch/banned-cpp-apis', description: 'Disallow direct calls/references to configured C++ API symbols' },
   { id: 'python/no-comments', description: 'Disallow inline, banner, ticket, TODO, and commented-out code comments in Python' },
   { id: 'python/root-structure', description: 'Whitelist top-level entries inside toolsRoot and ban loose tools/*.py scripts' },
   { id: 'python/filename-casing', description: 'Enforce snake_case on Python files and directories under python.roots (excluding typings/)' },
@@ -56,6 +61,7 @@ const ALL_RULES: { id: string; description: string }[] = [
   { id: 'hygiene/copyright-header', description: 'Enforce standardized line-1 copyright header in C++/.cs files' },
   { id: 'hygiene/doc-paths', description: 'Verify relative markdown links resolve to existing repository paths' },
   { id: 'hygiene/no-binary-bloat', description: 'Disallow committed .log, .npy, .pyc, .pyo artifacts' },
+  { id: 'hygiene/banned-terms', description: 'Disallow configured internal/proprietary terms in source and doc files' },
 ];
 
 function printHelp(): void {

@@ -23,6 +23,8 @@ All rules default to `error` and can be disabled per repository in `gm-lint.json
 - `ue/no-anon-namespace-header` — Bans anonymous namespaces in `.h` files.
 - `ue/build-cs-duplicate-dep` — Bans duplicate module names in `*.Build.cs`.
 - `ue/build-cs-no-editor-dep-in-runtime` — Bans `UnrealEd` in runtime modules.
+- `ue/build-cs-module-boundaries` — Enforces per-module `bannedDeps` patterns across `PublicDependencyModuleNames`, `PrivateDependencyModuleNames`, and `DynamicallyLoadedModuleNames` (`.AddRange` and `.Add`).
+- `ue/uplugin-boundaries` — Validates `*.uplugin` plugin dependencies (`bannedPlugins`, `allowedPlugins`, `optionalPlugins`) and verifies module `Type` matches configured `ModuleConfig.kind`.
 
 ## Naming & Architecture
 - `naming/ue-type-prefix` — Enforces `U`/`A`/`I`, `F`, `E` prefixes and `b` prefix on `bool` `UPROPERTY` fields.
@@ -34,6 +36,9 @@ All rules default to `error` and can be disabled per repository in `gm-lint.json
 - `arch/module-structure` — Enforces `Public/<Module>/` + `Private/` layout and dedicated `*Tests` modules.
 - `arch/no-grab-bag-dirs` — Bans `Utils/`, `Helpers/`, `Misc/`, `Shared/`.
 - `arch/slice-boundaries` — Enforces `Types -> Domain -> Ui` include boundaries.
+- `arch/external-include-boundaries` — Enforces cross-module and external `#include` boundaries configured via `cppBoundaries.bannedIncludes` and per-module `bannedIncludes` (using tree-sitter `preproc_include` AST nodes).
+- `arch/banned-base-classes` — Bans direct inheritance from configured raw base classes (`cppBoundaries.bannedBaseClasses`) and suggests the configured base abstraction.
+- `arch/banned-cpp-apis` — Bans direct references/calls to configured C++ symbols (`cppBoundaries.bannedApis`) outside comments and string literals.
 
 ## Python / Blender & Hygiene
 - `python/no-comments` — Bans inline comments, banners, ticket IDs, TODOs, and commented-out code.
@@ -52,4 +57,4 @@ All rules default to `error` and can be disabled per repository in `gm-lint.json
 - `python/no-any` — Bans `typing.Any` / `typing_extensions.Any` imports and `Any` type annotations inside configured `python.roots`.
 - `python/import-boundaries` — Enforces Python slice import boundaries: `types/` may never import runtime slices (`core`, `blender`, `unreal`, `imaging`, `audio`, `layers`, `recipes`, `pipelines`) or `bpy`/`bmesh`/`unreal` outside `if TYPE_CHECKING:`; `core/` may never import `bpy`/`bmesh`/`unreal`; `blender/` may never import `unreal`; `unreal/` may never import `bpy`/`bmesh`.
 - `python/slice-structure` — Whitelists top-level subdirectories inside configured `python.packages` via `allowedPackageDirs` (configurable globally or per package; default: `types`, `core`, `blender`, `unreal`, `imaging`, `audio`, `layers`, `recipes`, `pipelines`, `tests`).
-- `hygiene/no-bom`, `hygiene/line-endings`, `hygiene/copyright-header`, `hygiene/doc-paths`, `hygiene/no-binary-bloat`.
+- `hygiene/no-bom`, `hygiene/line-endings`, `hygiene/copyright-header`, `hygiene/doc-paths`, `hygiene/no-binary-bloat`, `hygiene/banned-terms`.

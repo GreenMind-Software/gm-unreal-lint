@@ -159,3 +159,53 @@ export function checkMarkdownDocPaths(
 
   return diagnostics;
 }
+
+function matchesGlob(value: string, pattern: string): boolean {
+  if (pattern === '*') return true;
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  return new RegExp(`^${escaped}$`).test(value);
+}
+
+export function checkBannedTerms(
+  file: string,
+  content: string,
+  config: GmLintConfig,
+): Diagnostic[] {
+  if (
+    !config.bannedTerms ||
+    config.bannedTerms.length === 0 ||
+    !isRuleEnabled(config, 'hygiene/banned-terms')
+  ) {
+    return [];
+  }
+
+  const diagnostics: Diagnostic[] = [];
+  const lines = content.split(/\r?\n/);
+
+  for (const rule of config.bannedTerms) {
+    if (!rule.term) continue;
+    if (rule.allowInFiles?.some((pat) => matchesGlob(file, pat))) continue;
+
+    const flags = rule.caseInsensitive === false ? 'g' : 'gi';
+    const escaped = rule.term.replace(/[.+^${}()|[\]\\?*]/g, '\\$&');
+    const re = new RegExp(escaped, flags);
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? '';
+      re.lastIndex = 0;
+      const m = re.exec(line);
+      if (m) {
+        const suffix = rule.reason ? ` (${rule.reason})` : '';
+        diagnostics.push({
+          file,
+          line: i + 1,
+          column: m.index + 1,
+          rule: 'hygiene/banned-terms',
+          message: `Banned term "${rule.term}" is disallowed in this repository${suffix}.`,
+        });
+      }
+    }
+  }
+
+  return diagnostics;
+}
