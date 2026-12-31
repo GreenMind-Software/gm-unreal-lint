@@ -41,8 +41,39 @@ export async function lintWorkspace(repoRoot: string, config: GmLintConfig): Pro
   allDiagnostics.push(...checkPythonArchitecture(workspace, config));
   allDiagnostics.push(...checkBinaryBloat(workspace.allFiles, config));
 
+  const GM_DISABLE_RE = /gm-lint-disable(?:-next-line)?/;
+  const CPP_TOOL_DISABLE_RE = /\/\/[^\n]*(?:\bNOLINT(?:NEXTLINE|BEGIN)?\b|\bclang-format\s+off\b)|\/\*[\s\S]*?(?:\bNOLINT(?:NEXTLINE|BEGIN)?\b|\bclang-format\s+off\b)/;
+
   const checkWithSuppressions = (file: string, content: string, items: Diagnostic[]): void => {
+    if (config.banDisableDirectives) {
+      const isCppOrCs = /\.(?:h|hpp|cpp|cc|cs)$/i.test(file);
+      const lines = content.split(/\r?\n/);
+      for (let idx = 0; idx < lines.length; idx++) {
+        const line = lines[idx] ?? '';
+        if (GM_DISABLE_RE.test(line)) {
+          allDiagnostics.push({
+            file,
+            line: idx + 1,
+            column: 1,
+            rule: 'hygiene/no-lint-disable',
+            message: 'Inline gm-lint-disable directives are banned; fix the underlying lint violation.',
+          });
+        } else if (isCppOrCs && CPP_TOOL_DISABLE_RE.test(line)) {
+          allDiagnostics.push({
+            file,
+            line: idx + 1,
+            column: 1,
+            rule: 'hygiene/no-lint-disable',
+            message: 'Inline linter/formatter disable directives (NOLINT, clang-format off) are banned; fix the underlying issue.',
+          });
+        }
+      }
+    }
     if (items.length === 0) return;
+    if (config.banDisableDirectives) {
+      allDiagnostics.push(...items);
+      return;
+    }
     const suppressions = parseSuppressions(content);
     for (const d of items) {
       if (!isSuppressed(suppressions, d.rule, d.line)) {

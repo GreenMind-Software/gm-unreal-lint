@@ -61,4 +61,4 @@ All rules default to `error` and can be disabled per repository in `gm-lint.json
 - `python/max-file-lines` — When `python.maxFileLines` is set (> 0), flags any Python file under `python.roots` whose line count exceeds `maxFileLines`.
 - `python/max-function-lines` — When `python.maxFunctionLines` is set (> 0), flags any top-level `def` / `async def` function under `python.roots` whose body span exceeds `maxFunctionLines`.
 - `python/no-top-level-pipeline-exec` — When `python.banTopLevelPipelineExec: true`, flags any module under `pipelines/` (excluding `__init__.py`) that executes top-level control flow (`for`, `while`, `with`, `try`) or standalone function calls outside `if __name__ == "__main__":` (skipping imports, `def`/`class`, docstrings, assignments, and `if TYPE_CHECKING:` blocks).
-- `hygiene/no-bom`, `hygiene/line-endings`, `hygiene/copyright-header`, `hygiene/doc-paths`, `hygiene/no-binary-bloat`, `hygiene/banned-terms`.
+- `hygiene/no-bom`, `hygiene/line-endings`, `hygiene/copyright-header`, `hygiene/doc-paths`, `hygiene/no-binary-bloat`, `hygiene/banned-terms`, `hygiene/no-lint-disable`.

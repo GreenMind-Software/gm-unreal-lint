@@ -66,6 +66,7 @@ const ALL_RULES: { id: string; description: string }[] = [
   { id: 'hygiene/doc-paths', description: 'Verify relative markdown links resolve to existing repository paths' },
   { id: 'hygiene/no-binary-bloat', description: 'Disallow committed .log, .npy, .pyc, .pyo artifacts' },
   { id: 'hygiene/banned-terms', description: 'Disallow configured internal/proprietary terms in source and doc files' },
+  { id: 'hygiene/no-lint-disable', description: 'Disallow inline gm-lint-disable directives when banDisableDirectives is enabled' },
 ];
 
 function printHelp(): void {
