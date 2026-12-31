@@ -16,6 +16,8 @@ const MILESTONE_NAME_RE =
 const PY_BANNER_RE = /^#\s*[=\-*~#]{5,}/;
 const PY_DIRECTIVE_RE =
   /^#\s*(?:!\/|-\*-|noqa\b|pyright:|type:\s*ignore|ruff:|blender-ops:|gm-lint-disable|SAFETY:|SPDX-License-Identifier:|Copyright\b)/i;
+const PY_INLINE_DISABLE_RE =
+  /^#\s*(?:noqa\b|ruff:\s*(?:noqa\b|disable\b)|flake8:\s*noqa\b|type:\s*ignore\b|pyright:\s*(?:ignore\b|report|basic\b|standard\b|strict\b)|gm-lint-disable(?:-next-line|-file)?\b|pylint:\s*disable\b|mypy:\s*(?:disable|ignore)|nosec\b|fmt:\s*(?:off|skip)\b)/i;
 const PY_TODO_RE = /\b(?:TODO|FIXME|HACK|XXX)\b/;
 const PY_HISTORY_RE = /\b(?:used to|previously|formerly)\b/i;
 const PY_COMMENTED_CODE_RE =
@@ -77,6 +79,7 @@ interface ResolvedPythonSettings {
   maxFileLines: number | null;
   maxFunctionLines: number | null;
   banTopLevelPipelineExec: boolean;
+  banInlineDisables: boolean;
 }
 
 function normalizeRelPath(p: string): string {
@@ -190,6 +193,7 @@ function resolvePythonSettings(config: GmLintConfig): ResolvedPythonSettings | n
         ? config.python.maxFunctionLines
         : null,
     banTopLevelPipelineExec: config.python.banTopLevelPipelineExec ?? false,
+    banInlineDisables: (config.python.banInlineDisables ?? false) || (config.banDisableDirectives ?? false),
   };
 }
 
@@ -1115,6 +1119,33 @@ export function checkPythonArchitecture(
   return diagnostics;
 }
 
+function checkPythonNoInlineDisable(
+  file: string,
+  tree: SyntaxTree,
+  config: GmLintConfig,
+  settings: ResolvedPythonSettings,
+): Diagnostic[] {
+  if (!settings.banInlineDisables) return [];
+  if (!isRuleEnabled(config, 'python/no-inline-disable')) return [];
+  if (!isFileUnderRoots(file, settings.roots)) return [];
+  if (isInsideTypings(file, settings.roots)) return [];
+
+  const diagnostics: Diagnostic[] = [];
+  for (const comment of collectPyComments(tree)) {
+    const trimmed = comment.text.trim();
+    if (PY_INLINE_DISABLE_RE.test(trimmed)) {
+      diagnostics.push({
+        file,
+        line: comment.startPosition.row + 1,
+        column: comment.startPosition.column + 1,
+        rule: 'python/no-inline-disable',
+        message: `Inline lint/type-checker disable "${trimmed}" is disallowed; fix the underlying violation instead.`,
+      });
+    }
+  }
+  return diagnostics;
+}
+
 export function checkPythonFile(
   file: string,
   content: string,
@@ -1293,6 +1324,7 @@ export function checkPythonFile(
     diagnostics.push(...checkPythonMaxFileLines(file, content, lines, config, pySettings));
     diagnostics.push(...checkPythonMaxFunctionLines(file, tree, config, pySettings));
     diagnostics.push(...checkTopLevelPipelineExec(file, baseName, tree, config, pySettings));
+    diagnostics.push(...checkPythonNoInlineDisable(file, tree, config, pySettings));
 
     if (
       pySettings.requirePipelineEntrypoint &&

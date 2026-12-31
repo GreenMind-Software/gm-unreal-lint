@@ -145,6 +145,8 @@ export interface PythonConfig {
   maxFunctionLines?: number;
   /** Ban top-level control flow (for/while/with/try) and standalone calls outside `if __name__ == "__main__":` in pipelines/ modules. */
   banTopLevelPipelineExec?: boolean;
+  /** Ban inline linter/type-checker/formatter disable comments (`# noqa`, `# type: ignore`, `# pyright: ignore`, `# gm-lint-disable`, `# fmt: off`, etc.) in Python files and disable `# gm-lint-disable` suppressions for Python. */
+  banInlineDisables?: boolean;
 }
 
 export interface GmLintConfig {

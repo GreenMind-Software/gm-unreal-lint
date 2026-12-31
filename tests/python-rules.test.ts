@@ -1078,4 +1078,61 @@ describe('Python architecture & boundary rules', () => {
       );
     });
   });
+
+  describe('python/no-inline-disable', () => {
+    const NO_DISABLE_CONFIG: GmLintConfig = {
+      ...DEFAULT_CONFIG,
+      python: {
+        roots: ['tools'],
+        banInlineDisables: true,
+        banHardcodedPaths: true,
+      },
+    };
+
+    it('flags all inline disable directives, blocks gm-lint-disable bypasses, and allows legitimate directives and strings', async () => {
+      await withTempRepo(
+        {
+          'tools/pkg/core/bad.py': [
+            'X = 1  # noqa: E501',
+            'Y = 2  # type: ignore[assignment]',
+            'Z = 3  # pyright: ignore[reportPrivateUsage]',
+            '# ruff: noqa: F401',
+            '# fmt: off',
+            '# gm-lint-disable-next-line python/no-hardcoded-paths',
+            'BAD_PATH = "C:/Windows/Fonts/arial.ttf"',
+            'DOC_STR = "# noqa: E501 is mentioned in a string only"',
+            'import bpy',
+            'bpy.ops.mesh.select_all()  # blender-ops: selection requires operator',
+            '',
+          ].join('\n'),
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, NO_DISABLE_CONFIG);
+          const disableDiags = diags.filter((d) => d.rule === 'python/no-inline-disable');
+          expect(disableDiags.map((d) => d.line)).toEqual([1, 2, 3, 4, 5, 6]);
+          const pathDiags = diags.filter((d) => d.rule === 'python/no-hardcoded-paths');
+          expect(pathDiags.map((d) => d.line)).toEqual([7]);
+        },
+      );
+    });
+
+    it('is disabled by default when banInlineDisables is omitted or false', async () => {
+      const DEFAULT_PY_CONFIG: GmLintConfig = {
+        ...DEFAULT_CONFIG,
+        python: {
+          roots: ['tools'],
+        },
+      };
+
+      await withTempRepo(
+        {
+          'tools/pkg/core/ok.py': 'X = 1  # noqa: E501\n',
+        },
+        async (dir) => {
+          const diags = await lintWorkspace(dir, DEFAULT_PY_CONFIG);
+          expect(diags.filter((d) => d.rule === 'python/no-inline-disable')).toEqual([]);
+        },
+      );
+    });
+  });
 });
